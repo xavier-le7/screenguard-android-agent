@@ -5,17 +5,17 @@
 [![Android CI](https://github.com/xavier-le7/screenguard-android-agent/actions/workflows/android-ci.yml/badge.svg)](https://github.com/xavier-le7/screenguard-android-agent/actions/workflows/android-ci.yml)
 **License:** [GNU AGPL-3.0-or-later](LICENSE)
 
-**Current stable release:** **[v0.10.18](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.18)** (Android `versionCode 21`), for ScreenGuard **server v0.10.18**. Requires **Android 14 or later** (minSdk 34).
+**Current stable release:** **[v0.10.20](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.20)** (Android `versionCode 22`), compatible with ScreenGuard **server v0.10.20 and later**. Requires **Android 14 or later** (minSdk 34).
 
 > **Important:** Parental controls are best-effort on Android. This agent is not a certified, tamper-proof product. Its optional DNS filter does **not** prevent DNS-over-HTTPS (DoH), DNS-over-TLS (DoT), IPv6 DNS or every VPN/browser bypass.
 
-## Features in v0.10.18
+## Features in v0.10.20
 
 | Feature | Behavior and limitations |
 | --- | --- |
 | Secure pairing | Configurable WSS `/ws` endpoint, pairing code, local bearer-token encryption with Android Keystore |
 | Screen time | Unlocked, interactive device time, offline daily totals and idempotent `usage_sync` shared-quota synchronization |
-| App usage | Foreground time per Android app; app names, categories and cumulative `app_usage_sync` sent to ScreenGuard 0.10.18 |
+| App usage | Foreground time per Android app; app names, categories and cumulative `app_usage_sync` (server >=0.10.18); v0.10.20 excludes periods when ScreenGuard actually displays a restriction overlay |
 | App groups | Weekday limits, parent adjustments, usage from other linked devices and Accessibility overlays for blocked/exhausted groups |
 | New-app approvals | Request parent approval using `app_request`; persist requests while offline |
 | Parental controls | Optional six-digit parent PIN, protected settings, 15-minute settings authorization and 60-second local blocking test |
@@ -30,7 +30,7 @@ The project has six locale resource sets (French, English, Spanish, German, Port
 
 ## Install and pair
 
-1. Install the **[maintainer-signed v0.10.18 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.18/screenguard-android-agent-v0.10.18.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.18/screenguard-android-agent-v0.10.18.apk.sha256).
+1. Install the **[maintainer-signed v0.10.20 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.20/screenguard-android-agent-v0.10.20.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.20/screenguard-android-agent-v0.10.20.apk.sha256).
 2. Use a reachable, trusted **ScreenGuard server v0.10.18 or later**. Enter your own `wss://example.org/ws` URL and the child's profile display name; **no server address is preconfigured**.
 3. Complete the pairing flow and associate the agent's logical user with the desired ScreenGuard profile.
 4. Grant Android **Usage Access** and notifications, then start tracking. Check the device/agent is online and that daily screen time appears in the server.
@@ -46,7 +46,7 @@ For permission details, troubleshooting and a test checklist, see [Android setup
 
 ## Android / server compatibility
 
-The agent reports `agent_version = 0.10.18` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
+The agent reports `agent_version = 0.10.20` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
 
 The app-usage/group protocol requires server **0.10.18**. If the server is still on 0.10.17, application usage will not be accepted even if the Android agent displays v0.10.18. If using the `latest` image in TrueNAS, **recreate/update the container** to run the new image: the tag by itself does not update a running container. The UI and server images are separate.
 
@@ -54,7 +54,7 @@ The server exposes **`web_filter_available`**, not a separate `dns_active` field
 
 ## Updates
 
-Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.18 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 21`. CI debug builds signed by a different key do not necessarily install as upgrades.
+Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.20 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 22`. CI debug builds signed by a different key do not necessarily install as upgrades.
 
 - **[GitHub Releases](https://github.com/xavier-le7/screenguard-android-agent/releases):** normal Android installation, with APK and SHA-256 checksum.
 - **[GitHub Packages (GHCR)](https://github.com/xavier-le7/screenguard-android-agent/pkgs/container/screenguard-android-agent-apk):** a *non-runnable* OCI archive holding the same APK, for automated distribution; not an Android installer and not a Linux container.
@@ -92,7 +92,7 @@ No root or mandatory Device Owner is required. Users can still revoke permission
 - [App accounting, groups and approvals](docs/ANDROID_APP_USAGE.md)
 - [Optional DNS-only VPN and its limitations](docs/ANDROID_DNS.md)
 - [Server-triggered logs and diagnostics](docs/ANDROID_REMOTE_LOGS.md)
-- [ScreenGuard 0.10.18 wire protocol](docs/PROTOCOL.md)
+- [ScreenGuard 0.10.18+ wire protocol](docs/PROTOCOL.md)
 - [Version policy and capability reporting](docs/VERSION_POLICY.md)
 - [Roadmap and known limitations](docs/ROADMAP.md)
 - [Privacy](docs/PRIVACY.md) · [Security](docs/SECURITY.md) · [Dependencies](docs/DEPENDENCIES.md)
