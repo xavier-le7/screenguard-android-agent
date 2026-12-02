@@ -1,4 +1,4 @@
-name: Signed Android development candidate
+name: Signed Android 0.10.22 release candidate
 
 # Only trusted direct commits to the owner's dev branch can use release secrets.
 # Never enable this workflow on pull_request or pull_request_target.
@@ -83,7 +83,7 @@ jobs:
           test "$(grep -c 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/candidate-signing.txt")" -ge 1
           PACKAGE="$("$AAPT" dump badging "$APK" | grep '^package:' | head -n 1)"
           case "$PACKAGE" in
-            *"name='fr.sevenskies.screenguard.agent'"*"versionCode='22'"*"versionName='0.10.20'"*) ;;
+            *"name='fr.sevenskies.screenguard.agent'"*"versionCode='23'"*"versionName='0.10.22'"*) ;;
             *) echo "::error::Incorrect app ID, versionCode, or versionName: $PACKAGE"; exit 1 ;;
           esac
           if "$AAPT" dump badging "$APK" | grep -q '^application-debuggable'; then
@@ -110,13 +110,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p candidate
-          NAME="screenguard-android-agent-v0.10.20-rc1.apk"
+          NAME="screenguard-android-agent-v0.10.22-rc1.apk"
           cp app/build/outputs/apk/release/app-release.apk "candidate/$NAME"
           (cd candidate && sha256sum "$NAME" > "$NAME.sha256")
       - name: Archive signed installable candidate
         uses: actions/upload-artifact@v4
         with:
-          name: screenguard-android-agent-v0.10.20-rc1-signed
+          name: screenguard-android-agent-v0.10.22-rc1-signed
           path: candidate/
           if-no-files-found: error
           retention-days: 14
@@ -127,24 +127,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="android-v0.10.20-rc1"
+          TAG="android-v0.10.22-rc1"
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Candidate release already exists; never overwrite a previously signed release."
             exit 0
           fi
           cat > "$RUNNER_TEMP/candidate-notes.md" <<'NOTES'
-          ## Android 0.10.20 release candidate 1 — TEST ONLY
+          ## Android 0.10.22 release candidate 1 — TEST ONLY
 
           Signed by the same maintainer certificate as stable v0.10.18 (verified against the published stable APK).
           Android package: `fr.sevenskies.screenguard.agent`, versionCode 22, non-debuggable.
           Installs over v0.10.18 without uninstalling; Android pairing and local history are preserved.
 
-          This release is **pre-release**, not a tested stable version. Its overlay-driven usage exclusion needs physical-device validation. Download the APK asset, not the source-code archive.
-          See `docs/releases/v0.10.20.md` on the dev branch for the full test protocol.
+          This release is **pre-release**: adds server v0.10.22 parental pause support, offline expiry, preserved time, and explicit parent-lock overlay. Verify on a real tablet before mainline promotion. Download the APK asset, not the source-code archive.
+          See `docs/releases/v0.10.22.md` on the dev branch for the full test protocol.
           NOTES
           gh release create "$TAG" candidate/*.apk candidate/*.apk.sha256 \
             --target "$GITHUB_SHA" \
-            --title "ScreenGuard Android v0.10.20-rc1 (signed test APK)" \
+            --title "ScreenGuard Android v0.10.22-rc1 (signed test APK)" \
             --notes-file "$RUNNER_TEMP/candidate-notes.md" \
             --prerelease
           gh release view "$TAG" --json url,assets,isPrerelease

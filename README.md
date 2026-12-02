@@ -11,6 +11,8 @@
 
 ## Features in v0.10.20
 
+**Development release candidate:** v0.10.22-rc1 adds ScreenGuard's independent parent lock (today or until unlocked), keeps remaining time intact and honors timed expiry offline. It needs on-device verification; see [v0.10.22 candidate test plan](docs/releases/v0.10.22.md).
+
 | Feature | Behavior and limitations |
 | --- | --- |
 | Secure pairing | Configurable WSS `/ws` endpoint, pairing code, local bearer-token encryption with Android Keystore |

@@ -60,6 +60,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastDiagnostic: String? = null
     private var lastFallbackElapsed = 0L
     private var overlayKind: String? = null
+    private var quotaOverlayWasParentLock: Boolean? = null
     private var settingsActivity: String? = null
     private var lastSettingsEventElapsed = 0L
     private lateinit var parentPin: ParentPin
@@ -525,7 +526,9 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun showOverlay() {
-        if (overlayKind == "quota" && overlay != null) return
+        val parentLocked = state.parentLockActive()
+        if (overlayKind == "quota" && overlay != null &&
+            quotaOverlayWasParentLock == parentLocked) return
         hideOverlay()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -534,16 +537,21 @@ class GuardAccessibilityService : AccessibilityService() {
             setBackgroundColor(Color.rgb(18, 26, 42))
         }
         val heading = TextView(this).apply {
-            text = loc("Temps d'écran terminé")
+            text = if (parentLocked) loc("Verrouillé par un parent")
+                else loc("Temps d'écran terminé")
             textSize = 27f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
         val description = TextView(this).apply {
-            text = loc("Le quota ou la plage horaire du profil ") +
-                AgentStore(this@GuardAccessibilityService).child +
-                loc(" sont épuisés. ") +
-                loc("Les applications restent fermées jusqu'à autorisation.")
+            text = if (parentLocked) {
+                loc("Les applications sont temporairement suspendues. Le temps restant est conservé.")
+            } else {
+                loc("Le quota ou la plage horaire du profil ") +
+                    AgentStore(this@GuardAccessibilityService).child +
+                    loc(" sont épuisés. ") +
+                    loc("Les applications restent fermées jusqu'à autorisation.")
+            }
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 22, 0, 30)
@@ -571,6 +579,7 @@ class GuardAccessibilityService : AccessibilityService() {
             windows.addView(content, params)
             overlay = content
             overlayKind = "quota"
+            quotaOverlayWasParentLock = parentLocked
             OverlayUsageGate.begin(this)
         }.onFailure {
             val reason = "Impossible d'afficher le blocage : " + it.javaClass.simpleName
@@ -585,6 +594,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val wasUsageBlock = overlayKind == "quota" || overlayKind == "app"
         overlay = null
         overlayKind = null
+        quotaOverlayWasParentLock = null
         runCatching { windows.removeView(view) }
         if (wasUsageBlock) OverlayUsageGate.end(this)
     }
