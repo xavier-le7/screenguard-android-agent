@@ -1,6 +1,6 @@
-# ScreenGuard server v0.10.18 — Android wire protocol
+# ScreenGuard server v0.10.22 — Android wire protocol
 
-The Android child agent implements the existing ScreenGuard [upstream v0.10.18](https://github.com/adambie/screenguard/tree/v0.10.18) WebSocket protocol. No custom server endpoint, schema, database migration or Linux-agent change is required. **Server v0.10.17 does not support `app_usage_sync`.**
+The Android child agent implements ScreenGuard [upstream v0.10.22](https://github.com/adambie/screenguard/tree/v0.10.22) WebSocket protocol, extending v0.10.18 with the additive optional `parent_lock` config field. No custom server API or Android schema migration is required. **Server v0.10.17 does not support `app_usage_sync`.**
 
 ## Transport, pairing and identity
 
@@ -41,6 +41,10 @@ Android app IDs use the accepted upstream `desktop:android.<package>` form. Only
 - `remaining_update.users[].group_usage_elsewhere` supplies usage from other devices; it is combined with local totals to enforce shared limits.
 - `app_request` asks the server to approve a newly used application. Requests are persisted locally to survive leaving the blocked app, and delivered when online.
 - Android uses an Accessibility overlay for blocked/group-expired apps, rather than a Linux process kill.
+
+## Parent lock (server v0.10.22)
+
+`config_push.users[].parent_lock`: null/absent (clear), `{}` (locked until the parent unlocks), `{"until":1733000000}` (absolute Unix-second expiry). A parent lock sends `remaining_update.enforce=lock` with **real, unchanged remaining minutes**. After expiry or explicit clear, Android resumes the cached allowance, not a zeroed budget. Legacy `lock_now` is a different command.
 
 ## Incoming commands
 
