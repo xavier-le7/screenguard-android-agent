@@ -1,6 +1,6 @@
 name: Publish stable Android 0.10.20
 
-# Only trusted direct commits to the owner's dev branch can use release secrets.
+# Only trusted direct commits to the owner's main branch can use stable signing secrets.
 # Never enable this workflow on pull_request or pull_request_target.
 on:
   push:
@@ -140,11 +140,10 @@ jobs:
           Installs over v0.10.18 without uninstalling; Android pairing and local history are preserved.
 
           The 0.10.20-rc1 was validated by the maintainer on a physical Android tablet before promotion to main. Changes exclude blocked overlay intervals from cumulative device/app/group usage accounting. Download the APK asset, not the source-code archive.
-          See `docs/releases/v0.10.20.md` on the dev branch for the full test protocol.
+          See `docs/releases/v0.10.20.md` on main for the tested release notes.
           NOTES
           gh release create "$TAG" candidate/*.apk candidate/*.apk.sha256 \
             --target "$GITHUB_SHA" \
             --title "ScreenGuard Android Agent v0.10.20" \
-            --notes-file "$RUNNER_TEMP/candidate-notes.md" \
-            
+            --notes-file "$RUNNER_TEMP/candidate-notes.md"
           gh release view "$TAG" --json url,assets,isPrerelease
