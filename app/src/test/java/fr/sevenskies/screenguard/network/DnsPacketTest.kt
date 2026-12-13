@@ -45,4 +45,66 @@ class DnsPacketTest {
         assertNull(DnsPacket.parse(p, p.size))
         assertNull(DnsPacket.parse(byteArrayOf(0), 1))
     }
+
+    private fun ednsQuery(doBit: Boolean = false): ByteArray {
+        val p = packet()
+        val dns = p.copyOfRange(28, p.size)
+        dns[11] = 1
+        return dns + byteArrayOf(
+            0, 0, 41, 4, 0xd0.toByte(), 0, 0,
+            if (doBit) 0x80.toByte() else 0, 0, 0, 12,
+            0, 10, 0, 8, 1, 2, 3, 4, 5, 6, 7, 8
+        )
+    }
+
+    private fun count(message: ByteArray, index: Int) =
+        ((message[index].toInt() and 255) shl 8) or
+            (message[index + 1].toInt() and 255)
+
+    @Test fun ednsNxdomainHasMinimalOptAndNoCookie() {
+        val query = ednsQuery()
+        val answer = DnsPacket.errorDns(query, 3)
+        assertEquals(3, answer[3].toInt() and 15)
+        assertEquals(1, count(answer, 4))
+        assertEquals(0, count(answer, 6))
+        assertEquals(0, count(answer, 8))
+        assertEquals(1, count(answer, 10))
+        assertEquals(query.size - 12, answer.size)
+        assertArrayEquals(query.copyOfRange(12, query.size - 23),
+            answer.copyOfRange(12, answer.size - 11))
+        assertArrayEquals(
+            byteArrayOf(0, 0, 41, 4, 0xd0.toByte(), 0, 0, 0, 0, 0, 0),
+            answer.copyOfRange(answer.size - 11, answer.size))
+        assertEquals(0x80, answer[3].toInt() and 0x80)
+        assertEquals(1, answer[2].toInt() and 1)
+    }
+
+    @Test fun ednsNxdomainPreservesDoBitAndDropsOptions() {
+        val a = DnsPacket.errorDns(ednsQuery(true), 3)
+        assertEquals(0x80, a[a.size - 4].toInt() and 0x80)
+        assertEquals(0, count(a, a.size - 2))
+    }
+
+    @Test fun servfailEdnsIsAlsoWellFormed() {
+        val a = DnsPacket.errorDns(ednsQuery(true), 2)
+        assertEquals(2, a[3].toInt() and 15)
+        assertEquals(1, count(a, 10))
+        assertEquals(0, count(a, a.size - 2))
+    }
+
+    @Test fun truncatedEdnsDoesNotCrashOrLeakTrailingData() {
+        val q = ednsQuery()
+        val truncated = q.copyOf(q.size - 3)
+        val a = DnsPacket.errorDns(truncated, 3)
+        assertEquals(0, count(a, 10))
+        assertEquals(packet().size - 28, a.size)
+    }
+
+    @Test fun plainQueryRemainsWithoutAdditionalOpt() {
+        val p = packet()
+        val q = p.copyOfRange(28, p.size)
+        val a = DnsPacket.errorDns(q, 3)
+        assertEquals(0, count(a, 10))
+        assertEquals(q.size, a.size)
+    }
 }

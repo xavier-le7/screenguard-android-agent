@@ -163,43 +163,74 @@ class DnsVpnService : VpnService() {
         }
     }
 
+    private data class Upstream(
+        val network: android.net.Network,
+        val resolver: InetAddress,
+        val quality: Int,
+        val privateDns: Boolean
+    )
+
+    /** Retry another physical resolver, never bypass parental DNS blocking. */
     private fun forward(query: ByteArray): ByteArray? {
         val manager = getSystemService(ConnectivityManager::class.java)
-        val networkAndDns = manager.allNetworks
-            .filter { manager.getNetworkCapabilities(it)
-                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false }
-            .firstNotNullOfOrNull { network ->
-                manager.getLinkProperties(network)?.dnsServers?.firstOrNull()
-                    ?.let { network to it }
-            } ?: run {
-                recordError("no_underlying_dns")
-                return null
+        val candidates = manager.allNetworks.flatMap { network ->
+            val caps = manager.getNetworkCapabilities(network)
+                ?: return@flatMap emptyList<Upstream>()
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                return@flatMap emptyList<Upstream>()
+            val props = manager.getLinkProperties(network)
+                ?: return@flatMap emptyList<Upstream>()
+            val quality = when {
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) -> 2
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> 1
+                else -> 0
             }
-        val privateDnsActive = manager.getLinkProperties(networkAndDns.first)?.isPrivateDnsActive == true
-        stats.edit().putBoolean("private_dns", privateDnsActive).apply()
-        return try {
-            DatagramSocket().use { socket ->
-                if (!protect(socket)) return null
-                networkAndDns.first.bindSocket(socket)
-                socket.soTimeout = 1800
-                val resolver: InetAddress = networkAndDns.second
-                socket.send(DatagramPacket(query, query.size, resolver, 53))
-                val buf = ByteArray(1500)
-                val packet = DatagramPacket(buf, buf.size)
-                socket.receive(packet)
-                // Reject mismatched DNS transaction IDs and spoofed replies.
-                if (packet.length < 12 ||
-                    buf[0] != query[0] || buf[1] != query[1]) {
-                    recordError("dns_transaction_mismatch")
-                    null
-                } else buf.copyOf(packet.length)
-            }
-        } catch (_: SocketTimeoutException) {
-            null
-        } catch (e: Exception) {
-            Log.w(TAG, "DNS upstream unavailable: " + e.javaClass.simpleName)
-            null
+            props.dnsServers.map { Upstream(network, it, quality, props.isPrivateDnsActive) }
         }
+        if (candidates.isEmpty()) {
+            recordError("no_underlying_dns")
+            stats.edit().putBoolean("upstream_healthy", false).apply()
+            return null
+        }
+        val ordered = DnsUpstreamPriority.order(candidates.map { it.quality }, 3)
+        for ((attempt, index) in ordered.withIndex()) {
+            val upstream = candidates[index]
+            if (attempt > 0) increment("upstream_retry")
+            try {
+                DatagramSocket().use { socket ->
+                    if (!protect(socket)) {
+                        recordError("vpn_socket_unprotected")
+                        return null
+                    }
+                    upstream.network.bindSocket(socket)
+                    socket.soTimeout = 900
+                    // Connected UDP discards responses from unexpected senders.
+                    socket.connect(upstream.resolver, 53)
+                    socket.send(DatagramPacket(query, query.size))
+                    val buf = ByteArray(1500)
+                    val packet = DatagramPacket(buf, buf.size)
+                    socket.receive(packet)
+                    if (packet.length < 12 ||
+                        buf[0] != query[0] || buf[1] != query[1] ||
+                        (buf[2].toInt() and 0x80) == 0) {
+                        recordError("dns_transaction_mismatch")
+                        continue
+                    }
+                    stats.edit().putBoolean("upstream_healthy", true)
+                        .putLong("last_upstream_ok_ms", System.currentTimeMillis())
+                        .putBoolean("private_dns", upstream.privateDns)
+                        .putString("last_error", "none").apply()
+                    return buf.copyOf(packet.length)
+                }
+            } catch (_: SocketTimeoutException) {
+                // Retry another resolver or physical network.
+            } catch (e: Exception) {
+                Log.w(TAG, "DNS resolver attempt failed: " + e.javaClass.simpleName)
+            }
+        }
+        stats.edit().putBoolean("upstream_healthy", false).apply()
+        recordError("all_upstreams_failed")
+        return null
     }
 
     private fun shutdownVpn(reason: String) {
@@ -248,10 +279,11 @@ class DnsVpnService : VpnService() {
         fun diagnosticSummary(context: Context): String {
             val p = context.getSharedPreferences(STATS_PREFS, Context.MODE_PRIVATE)
             val keys = listOf("started", "packets", "dns_queries", "blocked",
-                "forwarded", "upstream_fail", "unhandled", "replied", "io_errors")
+                "forwarded", "upstream_fail", "upstream_retry", "unhandled", "replied", "io_errors")
             return "dns_running=" + isRunning +
                 " opt_in=" + isOptedIn(context) +
                 " private_dns=" + p.getBoolean("private_dns", false) +
+                " upstream_healthy=" + p.getBoolean("upstream_healthy", false) +
                 " " + keys.joinToString(" ") { it + "=" + p.getLong(it, 0L) } +
                 " last_error=" + (p.getString("last_error", "none") ?: "none")
         }

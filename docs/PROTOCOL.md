@@ -1,6 +1,6 @@
-# ScreenGuard server v0.10.22 — Android wire protocol
+# ScreenGuard server v0.10.24 — Android wire protocol
 
-The Android child agent implements ScreenGuard [upstream v0.10.22](https://github.com/adambie/screenguard/tree/v0.10.22) WebSocket protocol, extending v0.10.18 with the additive optional `parent_lock` config field. No custom server API or Android schema migration is required. **Server v0.10.17 does not support `app_usage_sync`.**
+The Android child agent implements ScreenGuard [upstream v0.10.24](https://github.com/adambie/screenguard/tree/v0.10.24) WebSocket protocol, extending v0.10.18 with the additive optional `parent_lock` config field. No custom server API or Android schema migration is required. **Server v0.10.17 does not support `app_usage_sync`.**
 
 ## Transport, pairing and identity
 

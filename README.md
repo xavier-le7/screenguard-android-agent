@@ -11,7 +11,7 @@
 
 ## Features in v0.10.20
 
-**Development release candidate:** v0.10.22-rc1 adds ScreenGuard's independent parent lock (today or until unlocked), keeps remaining time intact and honors timed expiry offline. It needs on-device verification; see [v0.10.22 candidate test plan](docs/releases/v0.10.22.md).
+**Development release candidate:** 0.10.24-rc1 retains 0.10.22 parent-lock support and improves DNS EDNS replies and resolver failover. Device testing is required: [0.10.24 test plan](docs/releases/v0.10.24.md).
 
 | Feature | Behavior and limitations |
 | --- | --- |

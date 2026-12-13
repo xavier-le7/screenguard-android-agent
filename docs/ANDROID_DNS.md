@@ -7,11 +7,11 @@
 The app uses Android `VpnService`, after the parent authorizes the VPN through Android's consent dialog. It creates a synthetic local DNS endpoint and routes requests for that address through a VPN TUN interface. **It does not route general Internet traffic through the VPN.**
 
 The requested domain is compared against the server's `blocked_domains` list from `config_push`:
-- Exact blocked domains and subdomains return DNS **NXDOMAIN**.
-- Other supported DNS queries are forwarded over protected UDP/53 to a resolver on the physical (non-VPN) network; failure can produce **SERVFAIL**.
+- Exact blocked domains and subdomains return DNS **NXDOMAIN**, including a minimal EDNS OPT reply when the query carries EDNS (DO bit retained, COOKIE/options not echoed).
+- Other supported queries are forwarded over protected UDP/53, trying at most three resolvers from physical (non-VPN) networks, prioritizing validated networks. Failure produces **SERVFAIL**, not an unfiltered bypass.
 - DNS queries, resolved domains and full URLs are **not persisted or sent to the ScreenGuard server**.
 
-DNS features depend on Android's resolver/VPN behavior. The current packet handling is intentionally limited to supported DNS packets: DoT, DoH, some IPv6 queries, DNS-over-TCP/EDNS and vendor-specific behavior are incomplete. An unreachable upstream DNS server can disrupt normal name resolution while VPN mode is active.
+DNS features depend on Android's resolver/VPN behavior. The current packet handling is intentionally limited to supported DNS packets: DoT, DoH, some IPv6 queries, DNS-over-TCP/EDNS and vendor-specific behavior are incomplete. An unreachable upstream DNS server can still disrupt normal name resolution when all candidate resolvers are unavailable. Aggregate diagnostics include `upstream_retry` and `upstream_healthy` (last attempted allowed query); no queried names are stored.
 
 ## Explicit parent controls
 

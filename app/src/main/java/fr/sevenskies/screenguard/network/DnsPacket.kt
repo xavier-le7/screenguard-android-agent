@@ -45,23 +45,73 @@ object DnsPacket {
             word(packet, ihl), dns, labels.joinToString("."))
     }
 
-    /** DNS question is preserved; all answer and additional records are removed. */
+    /**
+     * Return a bounded, well-formed NXDOMAIN or SERVFAIL. Copy only the
+     * question; when the request uses EDNS, advertise a fresh minimal OPT
+     * with the DO bit (never reflect COOKIE or other client options).
+     */
     fun errorDns(query: ByteArray, code: Int): ByteArray {
         require(query.size in 17..1472 && code in 0..15)
-        var end = 12
-        while (end < query.size) {
-            val n = u8(query[end++])
+        var pos = 12
+        while (pos < query.size) {
+            val n = u8(query[pos++])
             if (n == 0) break
-            require(n in 1..63 && end + n <= query.size)
-            end += n
+            require(n in 1..63 && pos + n <= query.size)
+            pos += n
         }
-        require(end + 4 <= query.size)
-        val result = query.copyOfRange(0, end + 4)
-        // Reply with QR, copy RD from the query, advertise recursion; rcode.
-        result[2] = (0x80 or (u8(query[2]) and 0x01)).toByte()
+        require(pos + 4 <= query.size)
+        val questionEnd = pos + 4
+        val doBit = findEdnsOpt(query, questionEnd)
+        val withOpt = doBit != null && questionEnd + 11 <= 1472
+        val result = query.copyOfRange(0, questionEnd + if (withOpt) 11 else 0)
+        // QR = 1, keep OPCODE + RD, clear AA/TC; RA = 1, RCODE = code.
+        result[2] = (0x80 or (u8(query[2]) and 0x79)).toByte()
         result[3] = (0x80 or code).toByte()
-        for (p in 6..11) result[p] = 0
+        for (i in 6..11) result[i] = 0
+        if (withOpt) {
+            write16(result, 10, 1)
+            val s = questionEnd
+            result[s] = 0 // root owner name
+            write16(result, s + 1, 41) // OPT
+            write16(result, s + 3, 1232) // EDNS UDP size
+            // ext RCODE, version, Z, RDLENGTH and options remain zero.
+            result[s + 7] = if (doBit == true) 0x80.toByte() else 0
+        }
         return result
+    }
+
+    private fun findEdnsOpt(query: ByteArray, afterQuestion: Int): Boolean? {
+        val records = word(query, 6) + word(query, 8) + word(query, 10)
+        if (records == 0 || records > 32) return null
+        var pos = afterQuestion
+        repeat(records) {
+            val nameStart = pos
+            pos = skipRecordName(query, pos) ?: return null
+            if (pos + 10 > query.size) return null
+            val recordType = word(query, pos)
+            val end = pos + 10 + word(query, pos + 8)
+            if (end > query.size) return null
+            if (recordType == 41 && query[nameStart] == 0.toByte()) {
+                return u8(query[pos + 6]) and 0x80 != 0
+            }
+            pos = end
+        }
+        return null
+    }
+
+    private fun skipRecordName(query: ByteArray, start: Int): Int? {
+        var pos = start
+        repeat(128) {
+            if (pos >= query.size) return null
+            val n = u8(query[pos])
+            when {
+                n == 0 -> return pos + 1
+                n and 0xc0 == 0xc0 -> return if (pos + 2 <= query.size) pos + 2 else null
+                n > 63 || pos + 1 + n > query.size -> return null
+                else -> pos += 1 + n
+            }
+        }
+        return null
     }
 
     fun response(request: Query, answer: ByteArray): ByteArray? {
