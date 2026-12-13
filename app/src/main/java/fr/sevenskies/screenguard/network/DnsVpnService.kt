@@ -197,7 +197,7 @@ class DnsVpnService : VpnService() {
             val upstream = candidates[index]
             if (attempt > 0) increment("upstream_retry")
             try {
-                DatagramSocket().use { socket ->
+                val answer = DatagramSocket().use { socket ->
                     if (!protect(socket)) {
                         recordError("vpn_socket_unprotected")
                         return null
@@ -214,14 +214,16 @@ class DnsVpnService : VpnService() {
                         buf[0] != query[0] || buf[1] != query[1] ||
                         (buf[2].toInt() and 0x80) == 0) {
                         recordError("dns_transaction_mismatch")
-                        continue
+                        null
+                    } else {
+                        stats.edit().putBoolean("upstream_healthy", true)
+                            .putLong("last_upstream_ok_ms", System.currentTimeMillis())
+                            .putBoolean("private_dns", upstream.privateDns)
+                            .putString("last_error", "none").apply()
+                        buf.copyOf(packet.length)
                     }
-                    stats.edit().putBoolean("upstream_healthy", true)
-                        .putLong("last_upstream_ok_ms", System.currentTimeMillis())
-                        .putBoolean("private_dns", upstream.privateDns)
-                        .putString("last_error", "none").apply()
-                    return buf.copyOf(packet.length)
                 }
+                if (answer != null) return answer
             } catch (_: SocketTimeoutException) {
                 // Retry another resolver or physical network.
             } catch (e: Exception) {
