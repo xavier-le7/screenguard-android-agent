@@ -63,7 +63,8 @@ object DnsPacket {
         val questionEnd = pos + 4
         val doBit = findEdnsOpt(query, questionEnd)
         val withOpt = doBit != null && questionEnd + 11 <= 1472
-        val result = query.copyOfRange(0, questionEnd + if (withOpt) 11 else 0)
+        val result = query.copyOfRange(0, questionEnd)
+            .copyOf(questionEnd + if (withOpt) 11 else 0)
         // QR = 1, keep OPCODE + RD, clear AA/TC; RA = 1, RCODE = code.
         result[2] = (0x80 or (u8(query[2]) and 0x79)).toByte()
         result[3] = (0x80 or code).toByte()
