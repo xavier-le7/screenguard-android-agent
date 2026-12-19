@@ -5,13 +5,13 @@
 [![Android CI](https://github.com/xavier-le7/screenguard-android-agent/actions/workflows/android-ci.yml/badge.svg)](https://github.com/xavier-le7/screenguard-android-agent/actions/workflows/android-ci.yml)
 **License:** [GNU AGPL-3.0-or-later](LICENSE)
 
-**Current stable release:** **[v0.10.20](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.20)** (Android `versionCode 22`), compatible with ScreenGuard **server v0.10.20 and later**. Requires **Android 14 or later** (minSdk 34).
+**Current stable release:** **[v0.10.24](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.24)** (Android `versionCode 24`), compatible with ScreenGuard **server v0.10.24 and later**. Requires **Android 14 or later** (minSdk 34).
 
 > **Important:** Parental controls are best-effort on Android. This agent is not a certified, tamper-proof product. Its optional DNS filter does **not** prevent DNS-over-HTTPS (DoH), DNS-over-TLS (DoT), IPv6 DNS or every VPN/browser bypass.
 
-## Features in v0.10.20
+## Features in v0.10.24
 
-**Development release candidate:** 0.10.24-rc1 retains 0.10.22 parent-lock support and improves DNS EDNS replies and resolver failover. Device testing is required: [0.10.24 test plan](docs/releases/v0.10.24.md).
+**Stable 0.10.24:** includes independent parent lock from upstream 0.10.22, corrected DNS EDNS error replies and bounded upstream DNS resolver retries. CI and certificate checks are verified; [device-regression checklist](docs/releases/v0.10.24.md) remains relevant.
 
 | Feature | Behavior and limitations |
 | --- | --- |
@@ -32,7 +32,7 @@ The project has six locale resource sets (French, English, Spanish, German, Port
 
 ## Install and pair
 
-1. Install the **[maintainer-signed v0.10.20 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.20/screenguard-android-agent-v0.10.20.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.20/screenguard-android-agent-v0.10.20.apk.sha256).
+1. Install the **[maintainer-signed v0.10.24 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.24/screenguard-android-agent-v0.10.24.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.24/screenguard-android-agent-v0.10.24.apk.sha256).
 2. Use a reachable, trusted **ScreenGuard server v0.10.18 or later**. Enter your own `wss://example.org/ws` URL and the child's profile display name; **no server address is preconfigured**.
 3. Complete the pairing flow and associate the agent's logical user with the desired ScreenGuard profile.
 4. Grant Android **Usage Access** and notifications, then start tracking. Check the device/agent is online and that daily screen time appears in the server.
@@ -48,7 +48,7 @@ For permission details, troubleshooting and a test checklist, see [Android setup
 
 ## Android / server compatibility
 
-The agent reports `agent_version = 0.10.20` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
+The agent reports `agent_version = 0.10.24` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
 
 The app-usage/group protocol requires server **0.10.18**. If the server is still on 0.10.17, application usage will not be accepted even if the Android agent displays v0.10.18. If using the `latest` image in TrueNAS, **recreate/update the container** to run the new image: the tag by itself does not update a running container. The UI and server images are separate.
 
@@ -56,7 +56,7 @@ The server exposes **`web_filter_available`**, not a separate `dns_active` field
 
 ## Updates
 
-Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.20 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 22`. CI debug builds signed by a different key do not necessarily install as upgrades.
+Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.24 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 24`. CI debug builds signed by a different key do not necessarily install as upgrades.
 
 - **[GitHub Releases](https://github.com/xavier-le7/screenguard-android-agent/releases):** normal Android installation, with APK and SHA-256 checksum.
 - **[GitHub Packages (GHCR)](https://github.com/xavier-le7/screenguard-android-agent/pkgs/container/screenguard-android-agent-apk):** a *non-runnable* OCI archive holding the same APK, for automated distribution; not an Android installer and not a Linux container.

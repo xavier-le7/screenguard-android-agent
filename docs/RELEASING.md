@@ -1,6 +1,6 @@
 # Publishing ScreenGuard Android Agent
 
-The **current stable public release is [v0.10.18](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.18)** (`versionCode 21`). Normal Android distribution uses GitHub Releases; GitHub Packages is a separate, non-runnable OCI archive containing the same APK. Do not direct users to short-lived GitHub Actions artifacts for stable installation.
+The **current stable public release is [v0.10.24](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.24)** (`versionCode 24`). Normal Android distribution uses GitHub Releases; GitHub Packages is a separate, non-runnable OCI archive containing the same APK. Do not direct users to short-lived GitHub Actions artifacts for stable installation.
 
 ## Versioning and upgrade compatibility
 
@@ -30,9 +30,9 @@ The [Android CI workflow](../.github/workflows/android-ci.yml) runs these jobs:
 3. **publish-ghcr** — publish that signed APK as a non-runnable OCI archive to `ghcr.io/xavier-le7/screenguard-android-agent-apk:vX.Y.Z`.
 4. **publish-release** — publish `screenguard-android-agent-vX.Y.Z.apk` and the matching `.apk.sha256` to GitHub Releases. Existing releases are not silently overwritten.
 
-The [distribution smoke test](../.github/workflows/distribution-smoke.yml) validates **unauthenticated** downloads from Releases and GHCR and byte-identical APKs in both channels. The workflow currently checks v0.10.18; update its pinned target for each new stable release.
+The [distribution smoke test](../.github/workflows/distribution-smoke.yml) validates **unauthenticated** downloads from Releases and GHCR and byte-identical APKs in both channels. Check that the smoke workflow matches the current stable tag; update any pinned target for each new stable release.
 
-Protect the `main` branch and `v*` tags with repository rulesets, limit workflow and secret editing, and review changes before allowing production signing. A `latest` Docker tag is **not** itself an Android release/update mechanism.
+Protect the `main` branch and `v*` tags with repository rulesets, limit workflow and secret editing, and review changes before allowing production signing. This repository's main has a required CI test check and a pull-request gate. A `latest` Docker tag is **not** itself an Android release/update mechanism.
 
 ## Maintainer release procedure
 
@@ -47,7 +47,9 @@ Protect the `main` branch and `v*` tags with repository rulesets, limit workflow
 ## Historical releases
 
 - **v0.5.3** was the first public maintainer-signed release (`versionCode 18`), aligned with the earlier 0.10.17 server API.
-- **v0.10.18** (`versionCode 21`) was released after testing the TEST3 Android candidate. The public APK is signed with the same certificate and uses ScreenGuard server 0.10.18's per-app protocol.
+- **v0.10.18** (`versionCode 21`) was released after testing the TEST3 Android candidate.
+- **v0.10.20** (`versionCode 22`) was promoted after physical-device validation of its overlay accounting changes.
+- **v0.10.24** (`versionCode 24`) adds parental pause, EDNS error corrections and fallback physical DNS resolvers; its automated build and signing checks passed. Physical device validation was not evidenced at promotion. The public APK is signed with the same certificate and uses ScreenGuard server 0.10.18's per-app protocol.
 - Earlier temporary TEST1/TEST2/TEST3 workflow artifacts are **not public stable releases** and may expire; do not use them for future installation instructions.
 
 The source is [GNU AGPL-3.0-or-later](../LICENSE), independent of the original [ScreenGuard](https://github.com/adambie/screenguard) project. External contributors are welcome.
