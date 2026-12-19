@@ -2,6 +2,7 @@ package fr.sevenskies.screenguard.storage
 
 import android.content.Context
 import fr.sevenskies.screenguard.enforcement.AppGroupPolicy
+import fr.sevenskies.screenguard.enforcement.ParentLockPolicy
 import org.json.JSONArray
 import fr.sevenskies.screenguard.protocol.ScreenGuardProtocol
 import org.json.JSONObject
@@ -17,6 +18,20 @@ class AppPolicyStore(context: Context) {
     fun config(): AppGroupPolicy.Config? {
         val raw = prefs.getString("user_config", null) ?: return null
         return runCatching { AppGroupPolicy.fromUserConfig(JSONObject(raw)) }.getOrNull()
+    }
+
+    /** Additive parent_lock field from ScreenGuard 0.10.22 config_push. */
+    fun parentLock(): ParentLockPolicy.Lock? {
+        val raw = prefs.getString("user_config", null) ?: return null
+        return runCatching { ParentLockPolicy.fromUserConfig(JSONObject(raw)) }.getOrNull()
+    }
+
+    /** Local schedule fallback only when a parent lock expires before reconnect. */
+    fun scheduleAllows(day: LocalDate, time: java.time.LocalTime): Boolean {
+        val raw = prefs.getString("user_config", null) ?: return true
+        return runCatching {
+            ParentLockPolicy.scheduleAllows(JSONObject(raw), day, time)
+        }.getOrDefault(false)
     }
 
     fun blockedDomains(): Set<String> {

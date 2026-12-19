@@ -323,7 +323,8 @@ class TrackingService : Service(), ScreenGuardClient.Events {
 
     /** Warn once per crossed threshold, not on every 30-second heartbeat. */
     private fun updateWarnings() {
-        if (!state.restrictionsEnabled) return
+        // A parental pause preserves time; never announce "time exhausted".
+        if (!state.restrictionsEnabled || state.parentLockActive()) return
         val result = state.policyAt(ledger.todaySeconds())
         if (result.mode != fr.sevenskies.screenguard.enforcement.EnforcementPolicy.Mode.WARN &&
             result.mode != fr.sevenskies.screenguard.enforcement.EnforcementPolicy.Mode.LOCK) return

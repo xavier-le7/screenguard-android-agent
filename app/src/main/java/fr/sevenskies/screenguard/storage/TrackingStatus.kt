@@ -2,6 +2,7 @@ package fr.sevenskies.screenguard.storage
 
 import android.content.Context
 import fr.sevenskies.screenguard.enforcement.EnforcementPolicy
+import fr.sevenskies.screenguard.enforcement.ParentLockPolicy
 import fr.sevenskies.screenguard.protocol.ScreenGuardProtocol
 import java.time.LocalDate
 import java.time.LocalTime
@@ -13,6 +14,10 @@ import java.time.LocalTime
  */
 class TrackingStatus(context: Context) {
     private val prefs = context.getSharedPreferences("screen_guard_status", Context.MODE_PRIVATE)
+    private val appPolicies = AppPolicyStore(context)
+
+    fun parentLockActive(nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): Boolean =
+        appPolicies.parentLock()?.isActive(nowEpochSeconds) == true
 
     var trackingEnabled: Boolean
         get() = prefs.getBoolean("enabled", false)
@@ -115,6 +120,9 @@ class TrackingStatus(context: Context) {
             .putString("quota_date", newDay)
             .putInt("remaining", decision.minutes)
             .putString("enforce", decision.enforce)
+            // Server 0.10.22 sends lock with the REAL remaining quota for parent locks.
+            .putBoolean("server_parent_lock_receipt",
+                decision.enforce == "lock" && decision.minutes > 0 && parentLockActive())
             .putLong("local_usage_at_receipt", localUsedSeconds)
             .putString("window_end", decision.currentWindowEndsAt)
             .putLong("updated_at", System.currentTimeMillis())
@@ -134,7 +142,24 @@ class TrackingStatus(context: Context) {
     }
 
     fun policyAt(todayUsed: Long, nowDate: LocalDate = LocalDate.now(),
-                 nowTime: LocalTime = LocalTime.now()): EnforcementPolicy.Result {
+                 nowTime: LocalTime = LocalTime.now(),
+                 nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): EnforcementPolicy.Result {
+        if (parentLockActive(nowEpochSeconds)) {
+            return EnforcementPolicy.Result(
+                EnforcementPolicy.Mode.LOCK, null, "Verrouillé par un parent")
+        }
+        // A server lock receipt obtained during a parent lock must not survive
+        // its expiry or explicit removal. Keep real quota, not a fabricated zero.
+        val expiredOrClearedParentLock =
+            prefs.getBoolean("server_parent_lock_receipt", false) &&
+            enforce == "lock" && remainingMinutes > 0
+        if (expiredOrClearedParentLock && !appPolicies.scheduleAllows(nowDate, nowTime)) {
+            return EnforcementPolicy.Result(
+                EnforcementPolicy.Mode.LOCK, 0, "Hors plage horaire autorisée")
+        }
+        val projectedEnforce = ParentLockPolicy.projectEnforcement(
+            enforce, remainingMinutes, expiredOrClearedParentLock)
+
         val thresholds = prefs.getString("warning_thresholds", null)
             ?.split(',')?.mapNotNull { it.toIntOrNull() }
             ?: listOf(15, 5, 1)
@@ -145,7 +170,7 @@ class TrackingStatus(context: Context) {
             EnforcementPolicy.Snapshot(
                 date = day,
                 remainingMinutes = remainingMinutes,
-                enforce = enforce,
+                enforce = projectedEnforce,
                 localUsedSecondsAtReceipt = prefs.getLong("local_usage_at_receipt", 0L),
                 currentWindowEndsAt = prefs.getString("window_end", null),
                 thresholds = thresholds

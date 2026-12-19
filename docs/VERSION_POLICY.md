@@ -1,12 +1,12 @@
 # Version numbers and server capability reporting
 
-**Current official Android release: v0.10.18 (versionCode 21).** Target upstream ScreenGuard **server v0.10.18**. The application ID and original maintainer signing certificate are unchanged.
+**Current official Android release: v0.10.24 (versionCode 24).** Target upstream ScreenGuard **server v0.10.24 and later**. The application ID and original maintainer signing certificate are unchanged.
 
 ## Version check
 
-Upstream ScreenGuard compares numeric semantic version components sent in `agent_hello.agent_version` with the latest version it knows. The historical `android-0.5.3` string caused an inaccurate "update available" indication. Android now reports its numeric `BuildConfig.VERSION_NAME` (currently `0.10.18`).
+Upstream ScreenGuard compares numeric semantic version components sent in `agent_hello.agent_version` with the latest version it knows. The historical `android-0.5.3` string caused an inaccurate "update available" indication. Android now reports its numeric `BuildConfig.VERSION_NAME` (currently `0.10.24`).
 
-The **Android `versionCode`** is a separate, monotonically increasing integer required for APK upgrades. It was 18 in the official v0.5.3 release and is **21 in v0.10.18**, accommodating the earlier TEST builds. Rebuilding the same `versionCode` is not a valid upgrade path from a differently signed APK.
+The **Android `versionCode`** is a separate, monotonically increasing integer required for APK upgrades. It was 18 in the official v0.5.3 release and is **24 in v0.10.24**, accommodating the earlier TEST builds. Rebuilding the same `versionCode` is not a valid upgrade path from a differently signed APK.
 
 Align the numeric release with the supported upstream server protocol only when the implementation has been reviewed and tested. **Equal version numbers do not imply identical OS enforcement features.** Check the server image actually running, not only its configured `latest` tag or WebUI image.
 
@@ -18,3 +18,7 @@ Align the numeric release with the supported upstream server protocol only when 
 - An active DNS VPN provides only partial DNS filtering; DoH, DoT, IPv6 DNS and other bypasses remain documented limitations.
 
 For a new release, update `versionName` and increment `versionCode`, document the capabilities actually present, run Android CI and device tests, then create the corresponding `vX.Y.Z` tag **on `main`**. See [Releasing](RELEASING.md).
+
+## Android 0.10.24 stability scope
+
+The 0.10.24 stable APK includes parent-lock support introduced in upstream 0.10.22; DNS EDNS OPT replies and bounded resolver fallback were developed for Android. The upstream Linux-only proxy/port changes have no direct Android equivalent. Automated CI and signer validation passed; promotion alone does not demonstrate real-device validation.
