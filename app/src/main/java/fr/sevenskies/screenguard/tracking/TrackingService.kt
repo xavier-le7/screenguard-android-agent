@@ -80,7 +80,7 @@ class TrackingService : Service(), ScreenGuardClient.Events {
             if (running && capabilities.hasCapability(
                     NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
                 // Handle via main looper, not a binder/network callback thread.
-                handler.post { if (running) client?.refreshConnection() }
+                handler.post { if (running) client?.refreshConnection(networkRecovered = true) }
             }
         }
     }
