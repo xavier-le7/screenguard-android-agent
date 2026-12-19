@@ -145,6 +145,5 @@ jobs:
           gh release create "$TAG" candidate/*.apk candidate/*.apk.sha256 \
             --target "$GITHUB_SHA" \
             --title "ScreenGuard Android Agent v0.10.24" \
-            --notes-file "$RUNNER_TEMP/candidate-notes.md" \
-            
+            --notes-file "$RUNNER_TEMP/candidate-notes.md"
           gh release view "$TAG" --json url,assets,isPrerelease
