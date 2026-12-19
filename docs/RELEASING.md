@@ -30,6 +30,8 @@ The [Android CI workflow](../.github/workflows/android-ci.yml) runs these jobs:
 3. **publish-ghcr** — publish that signed APK as a non-runnable OCI archive to `ghcr.io/xavier-le7/screenguard-android-agent-apk:vX.Y.Z`.
 4. **publish-release** — publish `screenguard-android-agent-vX.Y.Z.apk` and the matching `.apk.sha256` to GitHub Releases. Existing releases are not silently overwritten.
 
+**v0.10.24 release engineering:** The protected main-only signing workflow published the stable APK to GitHub Releases. A release/tag generated with the workflow's GitHub token does not start another tag-triggered Actions run. To avoid falsely assuming that the tag pipeline published GHCR, [the stable GHCR repackager](../.github/workflows/publish-ghcr-stable-01024.yml) downloads the *already-signed public APK*, validates its SHA-256, and publishes precisely those bytes without re-signing. The smoke check waits for that packaging workflow instead of running before the release exists. The temporary main-push stable signing workflow was removed after its successful publication.
+
 The [distribution smoke test](../.github/workflows/distribution-smoke.yml) validates **unauthenticated** downloads from Releases and GHCR and byte-identical APKs in both channels. Check that the smoke workflow matches the current stable tag; update any pinned target for each new stable release.
 
 Protect the `main` branch and `v*` tags with repository rulesets, limit workflow and secret editing, and review changes before allowing production signing. This repository's main has a required CI test check and a pull-request gate. A `latest` Docker tag is **not** itself an Android release/update mechanism.

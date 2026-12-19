@@ -1,10 +1,11 @@
 name: Verify public APK distribution
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/distribution-smoke.yml
+  # Wait for the signed public asset to have reached GHCR. A main push is
+  # too early: the stable GitHub Release does not exist until signing ends.
+  workflow_run:
+    workflows: ["Publish stable Android 0.10.24 to GHCR"]
+    types: [completed]
   workflow_dispatch:
   release:
     types: [published]
@@ -15,6 +16,7 @@ permissions:
 jobs:
   public-distribution:
     name: Anonymous Releases and GHCR download
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
