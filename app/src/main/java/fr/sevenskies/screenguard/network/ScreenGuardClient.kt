@@ -65,9 +65,11 @@ class ScreenGuardClient(
     @Volatile private var connected = false
     @Volatile private var lastResponseElapsed = 0L
     @Volatile private var lastAttemptElapsed = 0L
+    @Volatile private var connectedAtElapsed = 0L
+    @Volatile private var nextRetryEligibleElapsed = 0L
     private var heartbeatTask: ScheduledFuture<*>? = null
     private var reconnectTask: ScheduledFuture<*>? = null
-    private var retry = 0
+    @Volatile private var retry = 0
     private val requestedApps = mutableSetOf<String>()
 
     fun pair(url: String, child: String) {
@@ -127,7 +129,7 @@ class ScreenGuardClient(
      * This is also safe while offline: the persisted usage total is NOT
      * deleted, and retransmitting usage_sync is idempotent.
      */
-    fun refreshConnection() {
+    fun refreshConnection(networkRecovered: Boolean = false) {
         if (closed) return
         scheduler.execute {
             if (closed || store.loadToken() == null) return@execute
@@ -142,8 +144,16 @@ class ScreenGuardClient(
                 // Stale connection: reconnect rather than enqueue indefinitely.
                 resetSocket()
             }
-            if (SystemClock.elapsedRealtime() - lastAttemptElapsed >= 10_000L) {
+            val now = SystemClock.elapsedRealtime()
+            // Normal wake/usage refresh must respect the exponential backoff.
+            // A validated network transition may retry sooner (still at most
+            // once every 10 seconds) to recover promptly after Wi-Fi roaming.
+            if (now - lastAttemptElapsed >= 10_000L &&
+                ReconnectBackoff.mayRefresh(
+                    now, nextRetryEligibleElapsed, networkRecovered
+                )) {
                 reconnectTask?.cancel(false)
+                if (networkRecovered) retry = 0
                 connectSocket()
             }
         }
@@ -185,7 +195,10 @@ class ScreenGuardClient(
                     webSocket.close(1000, "stale connection")
                     return
                 }
-                retry = 0
+                // Short-lived authenticated WebSockets do not prove the
+                // server accepted the agent. Do not reset the retry stage.
+                connectedAtElapsed = SystemClock.elapsedRealtime()
+                nextRetryEligibleElapsed = 0L
                 requestedApps.clear()
                 connected = true
                 lastResponseElapsed = SystemClock.elapsedRealtime()
@@ -355,10 +368,23 @@ class ScreenGuardClient(
         heartbeatTask = null
         if (closed || store.loadToken() == null) return
         reconnectTask?.cancel(false)
-        val delaySeconds = minOf(300L, 5L shl minOf(retry++, 6))
+        val now = SystemClock.elapsedRealtime()
+        val uptime = if (connectedAtElapsed > 0L) {
+            (now - connectedAtElapsed).coerceAtLeast(0L)
+        } else 0L
+        val wasShortSession = connectedAtElapsed > 0L &&
+            uptime < ReconnectBackoff.STABLE_AFTER_MILLIS
+        val decision = ReconnectBackoff.afterDisconnect(retry, uptime)
+        retry = decision.nextIndex
+        connectedAtElapsed = 0L
+        nextRetryEligibleElapsed = now + decision.delaySeconds * 1_000L
+        if (wasShortSession) {
+            // Do not include URLs, identifiers or bearer tokens in status.
+            events.status("Session distante courte : nouvelle tentative différée.")
+        }
         reconnectTask = scheduler.schedule({
             if (!closed) connectSocket()
-        }, delaySeconds, TimeUnit.SECONDS)
+        }, decision.delaySeconds, TimeUnit.SECONDS)
     }
 
     private fun hostname(): String = "Android-" + store.child
@@ -366,6 +392,14 @@ class ScreenGuardClient(
     private fun resetSocket() {
         heartbeatTask?.cancel(false)
         heartbeatTask = null
+        // Explicit capability reconnect after a stable session resets any
+        // penalty from earlier failed handshakes.
+        if (connectedAtElapsed > 0L &&
+            SystemClock.elapsedRealtime() - connectedAtElapsed >=
+                ReconnectBackoff.STABLE_AFTER_MILLIS) {
+            retry = 0
+        }
+        connectedAtElapsed = 0L
         val previous = socket
         socket = null
         connected = false
