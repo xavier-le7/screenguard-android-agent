@@ -296,4 +296,15 @@
     <string name="local_history_group">Groupe : %1$s</string>
     <string name="local_history_app">Application : %1$s</string>
     <string name="local_history_explanation">Temps enregistré sur cette tablette uniquement. Un tiret indique une valeur non enregistrée, pas nécessairement zéro.</string>
+    <string name="child_ask_time">Demander du temps</string>
+    <string name="child_ask_app">Demander aux parents</string>
+    <string name="child_closed_apps">Applications bloquées aujourd’hui</string>
+    <string name="child_no_closed_apps">Aucune application bloquée à demander.</string>
+    <string name="child_request_waiting">En attente de la réponse des parents.</string>
+    <string name="child_request_queued">Demande enregistrée ; confirmation du serveur nécessaire.</string>
+    <string name="child_request_offline">Serveur hors ligne : demande non envoyée.</string>
+    <string name="child_app_ask_instruction">Cette application nécessite l’autorisation des parents.</string>
+    <string name="child_parent_pass">Laissez-passer parental</string>
+    <string name="child_request_approved">Demande acceptée par les parents.</string>
+    <string name="child_request_declined">Demande refusée par les parents.</string>
 </resources>

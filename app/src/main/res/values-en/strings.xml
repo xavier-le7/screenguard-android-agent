@@ -296,4 +296,15 @@
     <string name="local_history_group">Group: %1$s</string>
     <string name="local_history_app">App: %1$s</string>
     <string name="local_history_explanation">Recorded time on this tablet only. A dash means not recorded, not necessarily zero.</string>
+    <string name="child_ask_time">Ask for more time</string>
+    <string name="child_ask_app">Ask parents</string>
+    <string name="child_closed_apps">Apps blocked today</string>
+    <string name="child_no_closed_apps">No blocked applications to ask about.</string>
+    <string name="child_request_waiting">Waiting for a parental answer.</string>
+    <string name="child_request_queued">Request recorded; server confirmation required.</string>
+    <string name="child_request_offline">Server offline: request not sent.</string>
+    <string name="child_app_ask_instruction">This app requires parental approval.</string>
+    <string name="child_parent_pass">Parent pass</string>
+    <string name="child_request_approved">Approved by parents.</string>
+    <string name="child_request_declined">Declined by parents.</string>
 </resources>

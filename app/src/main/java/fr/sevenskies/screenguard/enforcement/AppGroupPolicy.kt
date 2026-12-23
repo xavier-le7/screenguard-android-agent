@@ -90,9 +90,18 @@ object AppGroupPolicy {
 
     fun decide(
         config: Config, app: App, localGroupSeconds: Map<String, Long>,
-        elsewhereSeconds: Map<String, Long>, today: LocalDate = LocalDate.now()
+        elsewhereSeconds: Map<String, Long>, today: LocalDate = LocalDate.now(),
+        passActive: Boolean = false
     ): Decision {
         val group = assign(config, app)
+        if (passActive) {
+            // A parent pass only lifts timed quotas and not-yet-decided app approval.
+            // Parents' explicit block list and denials still apply.
+            val denied = app.id in config.denied ||
+                (group?.builtin == "blocked" && app.id !in config.pending)
+            return Decision(group?.id, denied, false, null,
+                if (denied) "parent_denied" else "allow")
+        }
         val waiting = config.approved != null && app.id in config.pending
         // A server-confirmed pending or explicit denial must not be bypassed
         // even if a newer server marks a matching group as no_approval.

@@ -146,7 +146,7 @@ object ScreenGuardProtocol {
             .put("categories", JSONArray().apply { categories.forEach(::put) }))
     }
 
-    fun usageSync(dailySeconds: Map<String, Long>): String {
+    fun usageSync(dailySeconds: Map<String, Long>, passSeconds: Map<String, Long> = emptyMap()): String {
         val records = JSONArray()
         for ((date, seconds) in dailySeconds.toSortedMap()) {
             require(seconds >= 0L)
@@ -156,6 +156,10 @@ object ScreenGuardProtocol {
                     .put("local_uid", LOCAL_UID)
                     .put("date", date)
                     .put("used_seconds", seconds)
+                        .apply {
+                            val pass = (passSeconds[date] ?: 0L).coerceIn(0L, seconds)
+                            if (pass > 0) put("pass_seconds", pass)
+                        }
             )
         }
         return envelope("usage_sync", JSONObject().put("usage", records))
@@ -183,8 +187,29 @@ object ScreenGuardProtocol {
     data class RemainingDecision(
         val minutes: Int,
         val enforce: String,
-        val currentWindowEndsAt: String?
+        val currentWindowEndsAt: String?,
+        val passRemainingSeconds: Long? = null,
+        val timeRequest: TimeRequestState? = null
     )
+
+    data class TimeRequestState(val id: String, val minutes: Int, val status: String,
+                                val groupId: String?, val answer: String?, val grantedMinutes: Int?)
+    fun timeRequest(minutes: Int, groupId: String? = null): String {
+        require(minutes in 1..60)
+        require(groupId == null || groupId.length in 1..120)
+        return envelope("time_request", JSONObject().put("local_uid", LOCAL_UID)
+            .put("minutes", minutes).apply { if (groupId != null) put("group_id", groupId) })
+    }
+
+    private fun parseTimeRequest(entry: JSONObject): TimeRequestState? {
+        val raw = entry.optJSONObject("time_request") ?: return null
+        val id = raw.optString("id").takeIf { it.isNotBlank() && it.length <= 120 } ?: return null
+        val minutes = raw.optInt("minutes", 0).takeIf { it in 1..1440 } ?: return null
+        val status = raw.optString("status").takeIf { it in setOf("pending", "approved", "declined") } ?: return null
+        fun field(name: String): String? = raw.optString(name).takeIf { it.isNotBlank() && it != "null" }
+        return TimeRequestState(id, minutes, status, field("group_id"), field("answer"),
+            raw.optInt("granted_minutes", -1).takeIf { it in 1..1440 })
+    }
 
     /**
      * Use the matching local UID instead of assuming array position zero.
@@ -200,7 +225,10 @@ object ScreenGuardProtocol {
                 minutes = entry.getInt("remaining_minutes"),
                 enforce = entry.getString("enforce"),
                 currentWindowEndsAt = entry.optString("current_window_ends_at")
-                    .takeIf { it.isNotEmpty() && it != "null" }
+                    .takeIf { it.isNotEmpty() && it != "null" },
+                passRemainingSeconds = entry.optLong("pass_remaining_seconds", 0L)
+                    .takeIf { it in 1L..86_400L },
+                timeRequest = parseTimeRequest(entry)
             )
         }
         return null

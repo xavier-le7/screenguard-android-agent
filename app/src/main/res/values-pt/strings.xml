@@ -295,4 +295,15 @@
     <string name="local_history_group">Grupo: %1$s</string>
     <string name="local_history_app">Aplicação: %1$s</string>
     <string name="local_history_explanation">Tempo registado apenas neste tablet. Um traço indica ausência de registo, não necessariamente zero.</string>
+    <string name="child_ask_time">Pedir mais tempo</string>
+    <string name="child_ask_app">Pedir aos pais</string>
+    <string name="child_closed_apps">Aplicações bloqueadas hoje</string>
+    <string name="child_no_closed_apps">Nenhuma aplicação bloqueada para pedir.</string>
+    <string name="child_request_waiting">À espera da resposta dos pais.</string>
+    <string name="child_request_queued">Pedido registado; necessária confirmação do servidor.</string>
+    <string name="child_request_offline">Servidor offline: pedido não enviado.</string>
+    <string name="child_app_ask_instruction">Esta aplicação requer autorização parental.</string>
+    <string name="child_parent_pass">Passe parental</string>
+    <string name="child_request_approved">Aprovado pelos pais.</string>
+    <string name="child_request_declined">Recusado pelos pais.</string>
 </resources>

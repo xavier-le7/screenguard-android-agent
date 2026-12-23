@@ -58,6 +58,25 @@ class UsageLedger(private val context: Context) {
         // Returns null when Android does not yet expose the usage history.
         val events = usageStats.queryEvents(previous, now) ?: return@synchronized false
         val totals = readTotals()
+        val passTotals = readPassTotals()
+        var pass = readPass()
+        val intervals = readPassIntervals(now).toMutableList()
+        fun credit(from: Long, to: Long) {
+            UsageAccounting.addActiveInterval(totals, from, to, zone)
+            pass?.let { budget ->
+                val debit = PassBudget.debit(budget, from, to, zone)
+                pass = debit.state
+                debit.interval?.let { interval ->
+                    UsageAccounting.addActiveInterval(passTotals, interval.start, interval.end, zone)
+                    // Adjacent samples form a single interval. Keep enough history
+                    // for AppUsageLedger's three-day replay across service restarts.
+                    val last = intervals.lastOrNull()
+                    if (last != null && last.end == interval.start) {
+                        intervals[intervals.lastIndex] = BlockedInterval(last.start, interval.end)
+                    } else intervals.add(interval)
+                }
+            }
+        }
         val blocked = OverlayUsageGate.snapshot(context, now)
         var cursor = previous
         var interactive = prefs.getBoolean("interactive", false)
@@ -68,7 +87,7 @@ class UsageLedger(private val context: Context) {
             val at = event.timeStamp.coerceIn(cursor, now)
             if (interactive && unlocked) {
                 UsageExclusions.forEachAllowed(cursor, at, blocked) { from, to ->
-                    UsageAccounting.addActiveInterval(totals, from, to, zone)
+                    credit(from, to)
                 }
             }
             cursor = at
@@ -81,12 +100,13 @@ class UsageLedger(private val context: Context) {
         }
         if (interactive && unlocked) {
             UsageExclusions.forEachAllowed(cursor, now, blocked) { from, to ->
-                UsageAccounting.addActiveInterval(totals, from, to, zone)
+                credit(from, to)
             }
         }
         // Hardware is authoritative for the NEXT interval if vendor event
         // reporting is incomplete; never rewrite historical time retroactively.
-        persistCheckpoint(now, currentAnchor, currentInteractive, currentUnlocked, totals)
+        persistCheckpoint(now, currentAnchor, currentInteractive, currentUnlocked, totals,
+            pass, passTotals, intervals)
         true
     }
 
@@ -97,6 +117,73 @@ class UsageLedger(private val context: Context) {
 
     fun todaySeconds(): Long = synchronized(LEDGER_LOCK) {
         readTotals()[LocalDate.now(zone).toString()]?.div(1000L) ?: 0L
+    }
+
+    /** The total and pass snapshots are read atomically under the same ledger lock. */
+    data class WireUsage(val total: Map<String, Long>, val pass: Map<String, Long>)
+    fun wireUsage(): WireUsage = synchronized(LEDGER_LOCK) {
+        val total = readTotals().mapValues { it.value / 1000L }.filterValues { it > 0L }
+        val pass = readPassTotals().mapValues { (day, ms) ->
+            (ms / 1000L).coerceAtMost(total[day] ?: 0L)
+        }.filterValues { it > 0L }
+        WireUsage(total, pass)
+    }
+
+    fun countedTodaySeconds(): Long = synchronized(LEDGER_LOCK) {
+        val date = LocalDate.now(zone).toString()
+        ((readTotals()[date] ?: 0) - (readPassTotals()[date] ?: 0)).coerceAtLeast(0) / 1000L
+    }
+
+    fun passRemainingSeconds(): Long = synchronized(LEDGER_LOCK) {
+        val state = readPass()
+        if (!PassBudget.active(state, LocalDate.now(zone))) 0L
+        else (state!!.remainingMillis + 999L) / 1000L
+    }
+
+    /** Called with an authenticated remaining_update; settle previous time first. */
+    fun receivePass(seconds: Long?) = synchronized(LEDGER_LOCK) {
+        // If stats cannot be collected, fail closed for newly granted time.
+        val ready = runCatching { collect() }.getOrDefault(false)
+        val day = LocalDate.now(zone)
+        val next = PassBudget.receipt(readPass(), day, if (ready) seconds else null)
+        check(prefs.edit().putString("pass_date", day.toString())
+            .putLong("pass_reported_ms", next.reportedMillis)
+            .putLong("pass_remaining_ms", next.remainingMillis).commit())
+    }
+
+    fun lastCheckpointMillis(): Long = synchronized(LEDGER_LOCK) {
+        prefs.getLong("checkpoint", 0L)
+    }
+
+    fun passIntervals(): List<BlockedInterval> = synchronized(LEDGER_LOCK) {
+        readPassIntervals(System.currentTimeMillis())
+    }
+
+    private fun readPass(): PassBudget.State? {
+        val date = prefs.getString("pass_date", null)?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        } ?: return null
+        return PassBudget.State(date, prefs.getLong("pass_reported_ms", 0).coerceAtLeast(0),
+            prefs.getLong("pass_remaining_ms", 0).coerceAtLeast(0))
+    }
+
+    private fun readPassTotals(): MutableMap<String, Long> {
+        val json = runCatching { JSONObject(prefs.getString("pass_days", "{}")) }.getOrDefault(JSONObject())
+        val min = LocalDate.now(zone).minusDays(30)
+        return json.keys().asSequence().filter {
+            runCatching { LocalDate.parse(it) >= min }.getOrDefault(false)
+        }.associateWith { json.optLong(it, 0).coerceAtLeast(0) }.toMutableMap()
+    }
+
+    private fun readPassIntervals(now: Long): List<BlockedInterval> {
+        val array = runCatching { org.json.JSONArray(prefs.getString("pass_intervals", "[]")) }
+            .getOrDefault(org.json.JSONArray())
+        val min = now - 4L * 24 * 3600 * 1000
+        return (0 until array.length()).mapNotNull { i ->
+            val x = array.optJSONArray(i) ?: return@mapNotNull null
+            val start = x.optLong(0); val end = x.optLong(1)
+            if (end > min && end > start) BlockedInterval(start, end) else null
+        }
     }
 
     private fun readTotals(): MutableMap<String, Long> {
@@ -116,7 +203,10 @@ class UsageLedger(private val context: Context) {
         anchor: Long,
         interactive: Boolean,
         unlocked: Boolean,
-        totals: Map<String, Long>?
+        totals: Map<String, Long>?,
+        pass: PassBudget.State? = null,
+        passTotals: Map<String, Long>? = null,
+        intervals: List<BlockedInterval>? = null
     ) {
         val editor = prefs.edit()
             .putLong("checkpoint", now)
@@ -127,6 +217,19 @@ class UsageLedger(private val context: Context) {
             val json = JSONObject()
             for ((date, millis) in totals) json.put(date, millis)
             editor.putString("days", json.toString())
+        }
+        if (pass != null) editor.putString("pass_date", pass.date.toString())
+            .putLong("pass_reported_ms", pass.reportedMillis)
+            .putLong("pass_remaining_ms", pass.remainingMillis)
+        if (passTotals != null) {
+            val json = JSONObject()
+            for ((day, ms) in passTotals) json.put(day, ms)
+            editor.putString("pass_days", json.toString())
+        }
+        if (intervals != null) {
+            val array = org.json.JSONArray()
+            for (interval in intervals) array.put(org.json.JSONArray().put(interval.start).put(interval.end))
+            editor.putString("pass_intervals", array.toString())
         }
         check(editor.commit()) { "Unable to persist screen-time checkpoint" }
     }

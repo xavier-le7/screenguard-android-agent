@@ -37,10 +37,18 @@ class AppUsageLedger(private val context: Context) {
 
     fun collect(config: AppGroupPolicy.Config): Boolean = synchronized(LOCK) {
         if (!UsageLedger(context).hasPermission() || !users.isUserUnlocked) return@synchronized false
-        val now = System.currentTimeMillis()
-        val anchor = now - SystemClock.elapsedRealtime()
+        val clockNow = System.currentTimeMillis()
+        val screenLedger = UsageLedger(context)
+        val passIntervals = screenLedger.passIntervals()
+        // When pass accounting is relevant, don't attribute group usage
+        // beyond the screen ledger's atomically committed classification.
+        val upper = screenLedger.lastCheckpointMillis()
+        val now = if ((passIntervals.isNotEmpty() || screenLedger.passRemainingSeconds() > 0) &&
+            upper > 0) minOf(clockNow, upper) else clockNow
+        val anchor = clockNow - SystemClock.elapsedRealtime()
         val old = prefs.getLong("checkpoint", 0)
         val priorAnchor = prefs.getLong("boot_anchor", 0)
+        if (now == old) return@synchronized true
         // Reconstruct today's foreground sessions at first install, after a
         // reboot, or after the Android event history was interrupted.
         // The previous implementation started with foreground=null and silently
@@ -63,6 +71,8 @@ class AppUsageLedger(private val context: Context) {
             groups.keys.removeAll { it.startsWith(datePrefix) }
         }
         val blocked = OverlayUsageGate.snapshot(context, now)
+        // The total/app ledger still measures use, but group time is excluded
+        // during the exact intervals covered by the parent's pass, including replay.
         var foreground = if (bootstrap) null else prefs.getString("foreground", null)
         var interactive = if (bootstrap) false else prefs.getBoolean("interactive", false)
         var unlocked = if (bootstrap) false else prefs.getBoolean("unlocked", false)
@@ -79,7 +89,11 @@ class AppUsageLedger(private val context: Context) {
                     val group = AppGroupPolicy.assign(config, app)
                     UsageExclusions.forEachAllowed(cursor, until, blocked) { from, to ->
                         addInterval(apps, id, from, to)
-                        group?.let { addInterval(groups, it.id, from, to) }
+                        group?.let { g ->
+                            UsageExclusions.forEachAllowed(from, to, passIntervals) { a, b ->
+                                addInterval(groups, g.id, a, b)
+                            }
+                        }
                     }
                 }
             }

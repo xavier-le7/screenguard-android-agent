@@ -295,4 +295,15 @@
     <string name="local_history_group">Grupa: %1$s</string>
     <string name="local_history_app">Aplikacja: %1$s</string>
     <string name="local_history_explanation">Czas zarejestrowany tylko na tym tablecie. Kreska oznacza brak zapisu, niekoniecznie zero.</string>
+    <string name="child_ask_time">Poproś o więcej czasu</string>
+    <string name="child_ask_app">Zapytaj rodziców</string>
+    <string name="child_closed_apps">Dziś zablokowane aplikacje</string>
+    <string name="child_no_closed_apps">Brak zablokowanych aplikacji do zgłoszenia.</string>
+    <string name="child_request_waiting">Oczekiwanie na odpowiedź rodziców.</string>
+    <string name="child_request_queued">Prośba zapisana; wymagane potwierdzenie serwera.</string>
+    <string name="child_request_offline">Serwer offline: prośba nie została wysłana.</string>
+    <string name="child_app_ask_instruction">Ta aplikacja wymaga zgody rodziców.</string>
+    <string name="child_parent_pass">Przepustka rodzicielska</string>
+    <string name="child_request_approved">Zaakceptowane przez rodziców.</string>
+    <string name="child_request_declined">Odrzucone przez rodziców.</string>
 </resources>
