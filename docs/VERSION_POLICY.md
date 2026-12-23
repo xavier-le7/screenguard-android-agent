@@ -22,3 +22,5 @@ For a new release, update `versionName` and increment `versionCode`, document th
 ## Android 0.10.24 stability scope
 
 The 0.10.24 stable APK includes parent-lock support introduced in upstream 0.10.22; DNS EDNS OPT replies and bounded resolver fallback were developed for Android. The upstream Linux-only proxy/port changes have no direct Android equivalent. Automated CI and signer validation passed; promotion alone does not demonstrate real-device validation.
+
+**Development 0.10.27-rc1** reports agent_version 0.10.27 but retains the same ScreenGuard 0.10.24-compatible WebSocket payloads; the delta is a client-side reconnect policy, not a new server capability.

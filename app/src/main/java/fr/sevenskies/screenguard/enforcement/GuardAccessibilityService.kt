@@ -26,6 +26,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import fr.sevenskies.screenguard.R
 import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
 import fr.sevenskies.screenguard.storage.AgentStore
 import fr.sevenskies.screenguard.storage.AppPolicyStore
@@ -60,6 +61,8 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastDiagnostic: String? = null
     private var lastFallbackElapsed = 0L
     private var overlayKind: String? = null
+    private var overlayAppReason: String? = null
+    private var overlayAppId: String? = null
     private var quotaOverlayWasParentLock: Boolean? = null
     private var settingsActivity: String? = null
     private var lastSettingsEventElapsed = 0L
@@ -183,10 +186,12 @@ class GuardAccessibilityService : AccessibilityService() {
         // when the tracking foreground service is stopped. Use one shared
         // ledger lock and checkpoint: a fallback collection is NOT a second
         // independent counter and therefore does not double-report usage.
-        val fallbackNeeded = !state.serviceRunning || age > 25_000L
+        val nearPassExpiry = state.passRemainingSeconds() in 1L..15L
+        val fallbackNeeded = !state.serviceRunning || age > 25_000L || nearPassExpiry
         if (state.restrictionsEnabled && state.trackingEnabled &&
             ledger.hasPermission() && power.isInteractive && !keyguard.isKeyguardLocked &&
-            fallbackNeeded && SystemClock.elapsedRealtime() - lastFallbackElapsed >= 10_000L) {
+            fallbackNeeded && SystemClock.elapsedRealtime() - lastFallbackElapsed >=
+                (if (nearPassExpiry) 1_000L else 10_000L)) {
             lastFallbackElapsed = SystemClock.elapsedRealtime()
             val recovered = runCatching { ledger.collect() }.getOrDefault(false)
             if (recovered) {
@@ -232,14 +237,11 @@ class GuardAccessibilityService : AccessibilityService() {
             if (config != null) {
                 val app = appLedger.info(pkg)
                 if (app.id.isNotBlank()) AppGroupPolicy.decide(
-                    config, app, appLedger.todayGroupSeconds(), appPolicies.elsewhere())
+                    config, app, appLedger.todayGroupSeconds(), appPolicies.elsewhere(),
+                    passActive = state.passRemainingSeconds() > 0)
                 else null
             } else null
         } else null
-        if (appPolicy?.needsApproval == true) {
-            val app = appLedger.info(pkg)
-            if (app.id.isNotBlank()) appPolicies.queueApproval(app)
-        }
         val appDenied = appPolicy?.blocked == true
         // Linux can terminate a process; Android cannot terminate arbitrary apps.
         // Give an exhausted time-limit 10 seconds, then cover only that app
@@ -278,7 +280,10 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         if (block) {
             if (blockApp && mode != EnforcementPolicy.Mode.LOCK && !locallyTestLocked) {
-                showAppOverlay(appPolicy?.reason ?: "group_limit")
+                val app = appLedger.info(pkg)
+                val reason = appPolicy?.reason ?: "group_limit"
+                appPolicies.noteClosed(app, reason)
+                showAppOverlay(reason, app)
             } else showOverlay()
         } else hideOverlay()
     }
@@ -474,8 +479,11 @@ class GuardAccessibilityService : AccessibilityService() {
         return pkg == resolved
     }
 
-    private fun showAppOverlay(reason: String) {
-        if (overlayKind == "app" && overlay != null) return
+    private fun showAppOverlay(reason: String, app: AppGroupPolicy.App) {
+        val pending = app.id in (appPolicies.config()?.pending ?: emptySet())
+        val displayReason = if (pending) "pending" else reason
+        if (overlayKind == "app" && overlay != null && overlayAppReason == displayReason &&
+            overlayAppId == app.id) return
         hideOverlay()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -491,7 +499,7 @@ class GuardAccessibilityService : AccessibilityService() {
         })
         content.addView(TextView(this).apply {
             text = when (reason) {
-                "approval_required" -> loc("Cette application attend l'autorisation des parents.")
+                "approval_required" -> getString(if (pending) R.string.child_request_waiting else R.string.child_app_ask_instruction)
                 "parent_denied" -> loc("Cette application est bloquée par les parents.")
                 else -> loc("Le temps autorisé pour cette application est terminé.")
             }
@@ -499,6 +507,20 @@ class GuardAccessibilityService : AccessibilityService() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(0, 22, 0, 30)
+        })
+        if (reason != "group_limit" && !pending) content.addView(Button(this).apply {
+            text = getString(R.string.child_ask_app)
+            setOnClickListener {
+                if (appPolicies.queueApproval(app)) {
+                    isEnabled = false
+                    text = getString(R.string.child_request_queued)
+                    runCatching {
+                        startService(Intent(this@GuardAccessibilityService, fr.sevenskies.screenguard.tracking.TrackingService::class.java)
+                            .setAction(fr.sevenskies.screenguard.tracking.TrackingService.ACTION_REQUEST_APP)
+                            .putExtra("app_id", app.id))
+                    }
+                }
+            }
         })
         content.addView(Button(this).apply {
             text = loc("Retour à l'accueil")
@@ -519,6 +541,8 @@ class GuardAccessibilityService : AccessibilityService() {
             windows.addView(content, params)
             overlay = content
             overlayKind = "app"
+            overlayAppReason = displayReason
+            overlayAppId = app.id
             OverlayUsageGate.begin(this)
         }.onFailure {
             Log.e("ScreenGuardGuard", "App overlay unavailable", it)
@@ -594,6 +618,8 @@ class GuardAccessibilityService : AccessibilityService() {
         val wasUsageBlock = overlayKind == "quota" || overlayKind == "app"
         overlay = null
         overlayKind = null
+        overlayAppReason = null
+        overlayAppId = null
         quotaOverlayWasParentLock = null
         runCatching { windows.removeView(view) }
         if (wasUsageBlock) OverlayUsageGate.end(this)

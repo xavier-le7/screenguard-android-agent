@@ -15,12 +15,14 @@ object AppGroupPolicy {
     data class Group(
         val id: String, val name: String, val rules: List<Rule>,
         val dailyLimits: Map<Int, Int>, val adjustmentToday: Int,
-        val builtin: String? = null
+        val builtin: String? = null,
+        val noApproval: Boolean = false
     )
     data class Config(
         val groups: List<Group>,
         val approved: Set<String>?,
-        val denied: Set<String>
+        val denied: Set<String>,
+        val pending: Set<String> = emptySet()
     )
     data class Decision(
         val groupId: String?, val blocked: Boolean, val needsApproval: Boolean,
@@ -33,7 +35,7 @@ object AppGroupPolicy {
         return id.takeIf { it.length <= 255 }
     }
 
-    fun fromUserConfig(user: JSONObject): Config {
+    fun fromUserConfig(user: JSONObject, adjustmentApplies: Boolean = true): Config {
         val groups = mutableListOf<Group>()
         val rawGroups = user.optJSONArray("app_groups") ?: JSONArray()
         for (i in 0 until rawGroups.length()) {
@@ -57,15 +59,17 @@ object AppGroupPolicy {
                 if (day in 0..6 && minutes in 0..1440) limits[day] = minutes
             }
             groups.add(Group(id, obj.optString("name").take(120), rules, limits,
-                obj.optInt("adjustment_today", 0).coerceIn(-1440, 1440),
-                obj.optString("builtin").takeIf { it.isNotBlank() }))
+                if (adjustmentApplies) obj.optInt("adjustment_today", 0).coerceIn(-1440, 1440) else 0,
+                obj.optString("builtin").takeIf { it.isNotBlank() },
+                obj.optBoolean("no_approval", false)))
         }
         val approval = user.optJSONObject("app_approval")
         fun strings(a: JSONArray?): Set<String> = if (a == null) emptySet() else
             (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() && s.length <= 255 } }.toSet()
         return Config(groups,
             approval?.let { strings(it.optJSONArray("approved")) },
-            strings(approval?.optJSONArray("denied")))
+            strings(approval?.optJSONArray("denied")),
+            strings(approval?.optJSONArray("pending")))
     }
 
     private fun hits(rule: Rule, app: App): Boolean = when (rule.kind) {
@@ -86,11 +90,24 @@ object AppGroupPolicy {
 
     fun decide(
         config: Config, app: App, localGroupSeconds: Map<String, Long>,
-        elsewhereSeconds: Map<String, Long>, today: LocalDate = LocalDate.now()
+        elsewhereSeconds: Map<String, Long>, today: LocalDate = LocalDate.now(),
+        passActive: Boolean = false
     ): Decision {
         val group = assign(config, app)
-        val needsApproval = config.approved != null &&
-            app.id !in config.approved && app.id !in config.denied
+        if (passActive) {
+            // A parent pass only lifts timed quotas and not-yet-decided app approval.
+            // Parents' explicit block list and denials still apply.
+            val denied = app.id in config.denied ||
+                (group?.builtin == "blocked" && app.id !in config.pending)
+            return Decision(group?.id, denied, false, null,
+                if (denied) "parent_denied" else "allow")
+        }
+        val waiting = config.approved != null && app.id in config.pending
+        // A server-confirmed pending or explicit denial must not be bypassed
+        // even if a newer server marks a matching group as no_approval.
+        val needsApproval = config.approved != null && !waiting &&
+            app.id !in config.approved && app.id !in config.denied &&
+            group?.noApproval != true && group?.builtin != "blocked"
         val denied = config.approved != null && app.id in config.denied
         val minutes = group?.dailyLimits?.get(today.dayOfWeek.value - 1)
         val secondsRemaining = if (group == null || minutes == null) null else {
@@ -100,11 +117,11 @@ object AppGroupPolicy {
                     (elsewhereSeconds[group.id] ?: 0L).coerceAtLeast(0L)
             ).coerceAtLeast(0L)
         }
-        val blocked = denied || needsApproval || group?.builtin == "blocked" || secondsRemaining == 0L
+        val blocked = denied || waiting || needsApproval || group?.builtin == "blocked" || secondsRemaining == 0L
         return Decision(group?.id, blocked, needsApproval, secondsRemaining,
             when {
                 denied -> "parent_denied"
-                needsApproval -> "approval_required"
+                waiting || needsApproval -> "approval_required"
                 group?.builtin == "blocked" -> "parent_denied"
                 secondsRemaining == 0L -> "group_limit"
                 else -> "allow"

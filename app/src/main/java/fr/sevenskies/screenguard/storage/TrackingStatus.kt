@@ -15,6 +15,18 @@ import java.time.LocalTime
 class TrackingStatus(context: Context) {
     private val prefs = context.getSharedPreferences("screen_guard_status", Context.MODE_PRIVATE)
     private val appPolicies = AppPolicyStore(context)
+    private val ledger = fr.sevenskies.screenguard.usage.UsageLedger(context)
+
+    fun passRemainingSeconds(): Long = ledger.passRemainingSeconds()
+
+    fun currentTimeRequest(): ScreenGuardProtocol.TimeRequestState? {
+        if (prefs.getString("time_request_date", null) != LocalDate.now().toString()) return null
+        val id = prefs.getString("time_request_id", null) ?: return null
+        return ScreenGuardProtocol.TimeRequestState(id,
+            prefs.getInt("time_request_minutes", 0), prefs.getString("time_request_status", "") ?: "",
+            prefs.getString("time_request_group", null), prefs.getString("time_request_answer", null),
+            prefs.getInt("time_request_granted", -1).takeIf { it > 0 })
+    }
 
     fun parentLockActive(nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): Boolean =
         appPolicies.parentLock()?.isActive(nowEpochSeconds) == true
@@ -113,13 +125,27 @@ class TrackingStatus(context: Context) {
     ) {
         val newDay = LocalDate.now().toString()
         val changed = newDay != prefs.getString("quota_date", null)
+        // The server's displayed remaining includes the pass plus ordinary time.
+        // Store only its ordinary portion, and project the pass separately from
+        // actual local usage. If the pass expires offline, ordinary rules return.
+        val pass = decision.passRemainingSeconds ?: 0L
+        val ordinaryMinutes = if (decision.minutes < 0) decision.minutes
+            else (decision.minutes - ((pass + 59L) / 60L).toInt()).coerceAtLeast(0)
         val previouslyAllowed = prefs.getInt("remaining", -1)
         val bonusGranted = !changed && previouslyAllowed >= 0 &&
-            decision.minutes > previouslyAllowed + 1
+            ordinaryMinutes > previouslyAllowed + 1
         check(prefs.edit()
             .putString("quota_date", newDay)
-            .putInt("remaining", decision.minutes)
+            .putInt("remaining", ordinaryMinutes)
             .putString("enforce", decision.enforce)
+            .putBoolean("receipt_had_pass", pass > 0)
+            .putString("time_request_date", newDay)
+            .putString("time_request_id", decision.timeRequest?.id)
+            .putInt("time_request_minutes", decision.timeRequest?.minutes ?: 0)
+            .putString("time_request_status", decision.timeRequest?.status)
+            .putString("time_request_group", decision.timeRequest?.groupId)
+            .putString("time_request_answer", decision.timeRequest?.answer)
+            .putInt("time_request_granted", decision.timeRequest?.grantedMinutes ?: -1)
             // Server 0.10.22 sends lock with the REAL remaining quota for parent locks.
             .putBoolean("server_parent_lock_receipt",
                 decision.enforce == "lock" && decision.minutes > 0 && parentLockActive())
@@ -144,6 +170,10 @@ class TrackingStatus(context: Context) {
     fun policyAt(todayUsed: Long, nowDate: LocalDate = LocalDate.now(),
                  nowTime: LocalTime = LocalTime.now(),
                  nowEpochSeconds: Long = System.currentTimeMillis() / 1000L): EnforcementPolicy.Result {
+        val pass = passRemainingSeconds()
+        if (pass > 0 && prefs.getString("quota_date", null) == nowDate.toString()) {
+            return EnforcementPolicy.Result(EnforcementPolicy.Mode.ALLOW, pass, "Laissez-passer parental")
+        }
         if (parentLockActive(nowEpochSeconds)) {
             return EnforcementPolicy.Result(
                 EnforcementPolicy.Mode.LOCK, null, "Verrouillé par un parent")
@@ -153,7 +183,11 @@ class TrackingStatus(context: Context) {
         val expiredOrClearedParentLock =
             prefs.getBoolean("server_parent_lock_receipt", false) &&
             enforce == "lock" && remainingMinutes > 0
-        if (expiredOrClearedParentLock && !appPolicies.scheduleAllows(nowDate, nowTime)) {
+        // A pass has no window_end in the server receipt. When it ends, fall
+        // back to the cached weekly/extended schedule rather than granting time
+        // outside allowed hours.
+        if ((expiredOrClearedParentLock || prefs.getBoolean("receipt_had_pass", false)) &&
+            !appPolicies.scheduleAllows(nowDate, nowTime)) {
             return EnforcementPolicy.Result(
                 EnforcementPolicy.Mode.LOCK, 0, "Hors plage horaire autorisée")
         }
@@ -174,7 +208,7 @@ class TrackingStatus(context: Context) {
                 localUsedSecondsAtReceipt = prefs.getLong("local_usage_at_receipt", 0L),
                 currentWindowEndsAt = prefs.getString("window_end", null),
                 thresholds = thresholds
-            ), nowDate, nowTime, todayUsed
+            ), nowDate, nowTime, ledger.countedTodaySeconds()
         )
     }
 }

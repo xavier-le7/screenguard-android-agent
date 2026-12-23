@@ -290,4 +290,20 @@
     <string name="sg_7a79255b" formatted="false">Las notificaciones son necesarias para mostrar mensajes de los padres.</string>
     <string name="sg_8ece7ff3" formatted="false">Nombre del perfil infantil</string>
     <string name="sg_d47abdb0" formatted="false">Introduce un nombre de perfil.</string>
+    <string name="local_history_title">Últimos 7 días</string>
+    <string name="local_history_total">Total</string>
+    <string name="local_history_group">Grupo: %1$s</string>
+    <string name="local_history_app">Aplicación: %1$s</string>
+    <string name="local_history_explanation">Tiempo registrado solo en esta tableta. Un guion indica que no hay registro, no necesariamente cero.</string>
+    <string name="child_ask_time">Pedir más tiempo</string>
+    <string name="child_ask_app">Preguntar a los padres</string>
+    <string name="child_closed_apps">Aplicaciones bloqueadas hoy</string>
+    <string name="child_no_closed_apps">No hay aplicaciones bloqueadas para solicitar.</string>
+    <string name="child_request_waiting">Esperando la respuesta de los padres.</string>
+    <string name="child_request_queued">Solicitud registrada; requiere confirmación del servidor.</string>
+    <string name="child_request_offline">Servidor sin conexión: solicitud no enviada.</string>
+    <string name="child_app_ask_instruction">Esta aplicación requiere autorización parental.</string>
+    <string name="child_parent_pass">Pase parental</string>
+    <string name="child_request_approved">Aprobado por los padres.</string>
+    <string name="child_request_declined">Rechazado por los padres.</string>
 </resources>

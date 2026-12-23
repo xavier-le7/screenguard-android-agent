@@ -13,6 +13,8 @@
 
 **Stable 0.10.24:** includes independent parent lock from upstream 0.10.22, corrected DNS EDNS error replies and bounded upstream DNS resolver retries. CI and certificate checks are verified; [device-regression checklist](docs/releases/v0.10.24.md) remains relevant.
 
+**Development release candidate:** 0.10.36-rc1 carries forward 0.10.35 and adapts parent passes, extended allowed hours and deliberate child requests from upstream 0.10.36; [candidate test plan](docs/releases/v0.10.36.md). Device verification is still required.
+
 | Feature | Behavior and limitations |
 | --- | --- |
 | Secure pairing | Configurable WSS `/ws` endpoint, pairing code, local bearer-token encryption with Android Keystore |

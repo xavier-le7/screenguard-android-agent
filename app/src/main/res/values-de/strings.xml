@@ -290,4 +290,20 @@
     <string name="sg_7a79255b" formatted="false">Benachrichtigungen werden benötigt, um Nachrichten der Eltern anzuzeigen.</string>
     <string name="sg_8ece7ff3" formatted="false">Name des Kinderprofils</string>
     <string name="sg_d47abdb0" formatted="false">Gib einen Profilnamen ein.</string>
+    <string name="local_history_title">Letzte 7 Tage</string>
+    <string name="local_history_total">Gesamt</string>
+    <string name="local_history_group">Gruppe: %1$s</string>
+    <string name="local_history_app">App: %1$s</string>
+    <string name="local_history_explanation">Nur auf diesem Tablet erfasste Zeit. Ein Strich bedeutet nicht erfasst, nicht unbedingt null.</string>
+    <string name="child_ask_time">Mehr Zeit beantragen</string>
+    <string name="child_ask_app">Eltern fragen</string>
+    <string name="child_closed_apps">Heute gesperrte Apps</string>
+    <string name="child_no_closed_apps">Keine gesperrten Apps zum Anfragen.</string>
+    <string name="child_request_waiting">Warte auf die Antwort der Eltern.</string>
+    <string name="child_request_queued">Anfrage erfasst; Serverbestätigung erforderlich.</string>
+    <string name="child_request_offline">Server offline: Anfrage nicht gesendet.</string>
+    <string name="child_app_ask_instruction">Diese App benötigt die Zustimmung der Eltern.</string>
+    <string name="child_parent_pass">Eltern-Freigabe</string>
+    <string name="child_request_approved">Von den Eltern genehmigt.</string>
+    <string name="child_request_declined">Von den Eltern abgelehnt.</string>
 </resources>
