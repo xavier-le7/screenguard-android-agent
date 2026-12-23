@@ -60,6 +60,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private var lastDiagnostic: String? = null
     private var lastFallbackElapsed = 0L
     private var overlayKind: String? = null
+    private var overlayAppReason: String? = null
     private var quotaOverlayWasParentLock: Boolean? = null
     private var settingsActivity: String? = null
     private var lastSettingsEventElapsed = 0L
@@ -475,7 +476,7 @@ class GuardAccessibilityService : AccessibilityService() {
     }
 
     private fun showAppOverlay(reason: String) {
-        if (overlayKind == "app" && overlay != null) return
+        if (overlayKind == "app" && overlay != null && overlayAppReason == reason) return
         hideOverlay()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -519,6 +520,7 @@ class GuardAccessibilityService : AccessibilityService() {
             windows.addView(content, params)
             overlay = content
             overlayKind = "app"
+            overlayAppReason = reason
             OverlayUsageGate.begin(this)
         }.onFailure {
             Log.e("ScreenGuardGuard", "App overlay unavailable", it)
@@ -594,6 +596,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val wasUsageBlock = overlayKind == "quota" || overlayKind == "app"
         overlay = null
         overlayKind = null
+        overlayAppReason = null
         quotaOverlayWasParentLock = null
         runCatching { windows.removeView(view) }
         if (wasUsageBlock) OverlayUsageGate.end(this)

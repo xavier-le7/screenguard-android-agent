@@ -19,8 +19,8 @@ android {
         applicationId = "fr.sevenskies.screenguard.agent"
         minSdk = 34
         targetSdk = 35
-        versionCode = 25
-        versionName = "0.10.27"
+        versionCode = 26
+        versionName = "0.10.35"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -75,13 +75,24 @@ class TrackingService : Service(), ScreenGuardClient.Events {
             }
         }
     }
+    private var validatedNetwork: Network? = null
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            if (running && capabilities.hasCapability(
-                    NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-                // Handle via main looper, not a binder/network callback thread.
-                handler.post { if (running) client?.refreshConnection(networkRecovered = true) }
+            // Only a genuinely new validated network bypasses backoff. Repeated
+            // capability updates (metering, bandwidth, signal) do not.
+            handler.post {
+                if (!running) return@post
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                    if (validatedNetwork != network) {
+                        validatedNetwork = network
+                        client?.refreshConnection(networkRecovered = true)
+                    }
+                } else if (validatedNetwork == network) validatedNetwork = null
             }
+        }
+
+        override fun onLost(network: Network) {
+            handler.post { if (validatedNetwork == network) validatedNetwork = null }
         }
     }
     private val sample = object : Runnable {
@@ -339,9 +350,10 @@ class TrackingService : Service(), ScreenGuardClient.Events {
         state.lastWarnedThreshold = crossed
 
         val manager = getSystemService(NotificationManager::class.java)
-        val warningChannel = "screen_guard_alerts"
+        val warningChannel = if (crossed <= 5) "screen_guard_critical_alerts" else "screen_guard_alerts"
         manager.createNotificationChannel(NotificationChannel(
-            warningChannel, loc("Avertissements ScreenGuard"), NotificationManager.IMPORTANCE_HIGH
+            warningChannel, loc("Avertissements ScreenGuard") +
+                if (crossed <= 5) " (≤ 5 min)" else "", NotificationManager.IMPORTANCE_HIGH
         ))
         val text = if (crossed == 0) {
             loc("Le temps autorisé est terminé : applications limitées.")

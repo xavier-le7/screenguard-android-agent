@@ -239,7 +239,71 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         right.addView(syncFigure)
         row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
         c.addView(row)
+        c.addView(Button(this).apply {
+            text = getString(R.string.local_history_title)
+            setOnClickListener { showLocalHistory() }
+        }, full(-2))
         root.addView(c, full(-2))
+    }
+
+    /** Read-only view of existing local ledgers: no new access or upload. */
+    private fun showLocalHistory() {
+        val today = java.time.LocalDate.now()
+        val snapshot = AppUsageLedger(this).snapshot()
+        val groups = fr.sevenskies.screenguard.storage.AppPolicyStore(this).config()
+            ?.groups.orEmpty().filter { it.builtin != "blocked" }
+        val choices = mutableListOf(getString(R.string.local_history_total))
+        val records = mutableListOf(ledger.usageSnapshot())
+        groups.forEach { group ->
+            choices.add(getString(R.string.local_history_group, group.name))
+            records.add(snapshot.groups.filter { it.groupId == group.id }
+                .associate { it.date to it.seconds })
+        }
+        snapshot.apps.filter { it.date >= today.minusDays(6).toString() }
+            .groupBy { it.app.id }.values.sortedByDescending { rows -> rows.sumOf { it.seconds } }
+            .take(30).forEach { rows ->
+                choices.add(getString(R.string.local_history_app, rows.last().app.displayName))
+                records.add(rows.associate { it.date to it.seconds })
+            }
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        layout.addView(label(getString(R.string.local_history_explanation), 13f, MUTED))
+        val picker = android.widget.Spinner(this)
+        picker.adapter = android.widget.ArrayAdapter(this,
+            android.R.layout.simple_spinner_dropdown_item, choices)
+        layout.addView(picker, full(-2))
+        val bars = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layout.addView(bars, full(-2))
+
+        fun render(index: Int) {
+            bars.removeAllViews()
+            val days = fr.sevenskies.screenguard.usage.UsageHistory.lastSevenDays(records[index], today)
+            val maxSeconds = days.mapNotNull { it.seconds }.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+            val dateFormat = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM",
+                resources.configuration.locales[0])
+            days.forEach { day ->
+                val value = day.seconds?.let { minutes(it / 60L) } ?: "—"
+                bars.addView(label(day.date.format(dateFormat) + "   " + value, 14f, NAVY))
+                val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+                bar.max = 100
+                bar.progress = ((day.seconds ?: 0L).toDouble() / maxSeconds * 100)
+                    .toInt().coerceIn(0, 100)
+                bars.addView(bar, LinearLayout.LayoutParams(-1, dp(12)))
+            }
+        }
+        picker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                render(position)
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
+        render(0)
+        val scroll = ScrollView(this).apply { addView(layout) }
+        AlertDialog.Builder(this).setTitle(R.string.local_history_title).setView(scroll)
+            .setPositiveButton(android.R.string.ok, null).show()
     }
 
     private fun buildHealth(root: LinearLayout) {
