@@ -240,10 +240,105 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
         c.addView(row)
         c.addView(Button(this).apply {
+            text = getString(R.string.child_ask_time)
+            setOnClickListener { chooseTimeRequest() }
+        }, full(-2))
+        c.addView(Button(this).apply {
+            text = getString(R.string.child_closed_apps)
+            setOnClickListener { showClosedApps() }
+        }, full(-2))
+        c.addView(Button(this).apply {
             text = getString(R.string.local_history_title)
             setOnClickListener { showLocalHistory() }
         }, full(-2))
         root.addView(c, full(-2))
+    }
+
+    /** Time requests never grant time locally. Only an authenticated server reply can do so. */
+    private fun chooseTimeRequest(preselectedGroup: String? = null) {
+        val request = state.currentTimeRequest()
+        if (request?.status == "pending") {
+            AlertDialog.Builder(this).setMessage(getString(R.string.child_request_waiting))
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        if (!state.serviceRunning || store.loadToken() == null) {
+            AlertDialog.Builder(this).setMessage(R.string.child_request_offline)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        val policies = fr.sevenskies.screenguard.storage.AppPolicyStore(this)
+        val weekday = java.time.LocalDate.now().dayOfWeek.value - 1
+        val groups = policies.config()?.groups.orEmpty().filter {
+            it.builtin != "blocked" && (it.dailyLimits[weekday] ?: 0) > 0
+        }
+        val names = listOf(getString(R.string.local_history_total)) + groups.map { it.name }
+        val ids = listOf<String?>(null) + groups.map { it.id }
+        fun amount(group: String?) {
+            val minutes = listOf(15, 30, 45, 60)
+            AlertDialog.Builder(this).setTitle(R.string.child_ask_time)
+                .setItems(minutes.map { "$it min" }.toTypedArray()) { _, index ->
+                    val intent = Intent(this, TrackingService::class.java)
+                        .setAction(TrackingService.ACTION_REQUEST_TIME).putExtra("minutes", minutes[index])
+                    if (group != null) intent.putExtra("group_id", group)
+                    runCatching { startService(intent) }.onSuccess {
+                        android.widget.Toast.makeText(this, R.string.child_request_queued,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(this, R.string.child_request_offline,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
+        }
+        if (preselectedGroup != null && preselectedGroup in ids) amount(preselectedGroup)
+        else AlertDialog.Builder(this).setTitle(R.string.child_ask_time)
+            .setItems(names.toTypedArray()) { _, index -> amount(ids[index]) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showClosedApps() {
+        val policies = fr.sevenskies.screenguard.storage.AppPolicyStore(this)
+        val cfg = policies.config()
+        val appLedger = AppUsageLedger(this)
+        val rows = if (cfg == null) emptyList() else policies.closedApps().mapNotNull { item ->
+            val decision = fr.sevenskies.screenguard.enforcement.AppGroupPolicy.decide(
+                cfg, item.app, appLedger.todayGroupSeconds(), policies.elsewhere(),
+                passActive = state.passRemainingSeconds() > 0)
+            if (decision.blocked) item to decision else null
+        }
+        if (rows.isEmpty()) {
+            AlertDialog.Builder(this).setTitle(R.string.child_closed_apps)
+                .setMessage(R.string.child_no_closed_apps)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.child_closed_apps)
+            .setItems(rows.map { (item, decision) ->
+                item.app.displayName + " — " + getString(when {
+                    item.app.id in cfg!!.pending -> R.string.child_request_waiting
+                    decision.reason == "group_limit" -> R.string.child_ask_time
+                    else -> R.string.child_ask_app
+                })
+            }.toTypedArray()) { _, index ->
+                val (item, decision) = rows[index]
+                if (item.app.id in cfg!!.pending) {
+                    android.widget.Toast.makeText(this, R.string.child_request_waiting,
+                        android.widget.Toast.LENGTH_SHORT).show()
+                } else if (decision.reason == "group_limit") chooseTimeRequest(decision.groupId)
+                else AlertDialog.Builder(this).setTitle(item.app.displayName)
+                    .setMessage(R.string.child_app_ask_instruction)
+                    .setPositiveButton(R.string.child_ask_app) { _, _ ->
+                        if (policies.queueApproval(item.app)) {
+                            if (state.serviceRunning) runCatching {
+                                startService(Intent(this, TrackingService::class.java)
+                                    .setAction(TrackingService.ACTION_REQUEST_APP)
+                                    .putExtra("app_id", item.app.id))
+                            }
+                            android.widget.Toast.makeText(this, R.string.child_request_queued,
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** Read-only view of existing local ledgers: no new access or upload. */
@@ -720,12 +815,22 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
 
         quotaFigure.text = policy.secondsRemaining?.let { minutes(it / 60L) } ?: "—"
         quotaFigure.setTextColor(if (locked) RED else NAVY)
-        quotaNote.text = loc(when (policy.mode) {
+        val quotaLabel = if (state.passRemainingSeconds() > 0)
+            getString(R.string.child_parent_pass)
+        else loc(when (policy.mode) {
             EnforcementPolicy.Mode.LOCK -> "Quota épuisé ou horaire terminé"
             EnforcementPolicy.Mode.WARN -> "Le temps autorisé touche à sa fin"
             EnforcementPolicy.Mode.ALLOW -> "Temps restant sur PC et tablette"
             EnforcementPolicy.Mode.UNKNOWN -> "Décision du jour indisponible"
         })
+        val requestLabel = state.currentTimeRequest()?.let {
+            getString(when (it.status) {
+                "pending" -> R.string.child_request_waiting
+                "approved" -> R.string.child_request_approved
+                else -> R.string.child_request_declined
+            })
+        }
+        quotaNote.text = listOfNotNull(quotaLabel, requestLabel).joinToString("\n")
         tabletFigure.text = minutes(usedSeconds / 60L)
         syncFigure.text = if (online) ago(syncAge) else
             if (syncAge == Long.MAX_VALUE) "Jamais" else "Hors ligne · " + ago(syncAge)

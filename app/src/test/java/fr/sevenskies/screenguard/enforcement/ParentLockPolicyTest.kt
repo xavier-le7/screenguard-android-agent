@@ -51,4 +51,15 @@ class ParentLockPolicyTest {
         assertFalse(ParentLockPolicy.scheduleAllows(c, monday.plusDays(1), LocalTime.NOON))
         assertTrue(ParentLockPolicy.scheduleAllows(JSONObject(), monday, LocalTime.MIDNIGHT))
     }
+    @Test fun extraWindowIsDateBoundAndEndsExactlyAtBoundary() {
+        val date = java.time.LocalDate.of(2026, 12, 23)
+        val zone = java.time.ZoneId.systemDefault()
+        val start = date.atTime(19, 0).atZone(zone).toEpochSecond()
+        val end = date.atTime(20, 0).atZone(zone).toEpochSecond()
+        val config = org.json.JSONObject("""{"schedules":[{"day_of_week":2,
+            "start_time":"17:00","end_time":"18:00"}],"extra_windows":[{"start":$start,"end":$end}]}""")
+        assertTrue(ParentLockPolicy.scheduleAllows(config, date, java.time.LocalTime.of(19, 30)))
+        assertFalse(ParentLockPolicy.scheduleAllows(config, date, java.time.LocalTime.of(20, 0)))
+        assertFalse(ParentLockPolicy.scheduleAllows(config, date.plusDays(1), java.time.LocalTime.of(19, 30)))
+    }
 }

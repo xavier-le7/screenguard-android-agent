@@ -135,6 +135,24 @@ class TrackingService : Service(), ScreenGuardClient.Events {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_REQUEST_TIME || intent?.action == ACTION_REQUEST_APP) {
+            if (!running) { stopSelf(); return START_NOT_STICKY }
+            if (intent.action == ACTION_REQUEST_TIME) {
+                val minutes = intent.getIntExtra("minutes", 0)
+                val group = intent.getStringExtra("group_id")
+                val validGroup = group == null || appPolicies.config()?.groups?.any {
+                    it.id == group && it.builtin != "blocked" &&
+                        (it.dailyLimits[java.time.LocalDate.now().dayOfWeek.value - 1] ?: 0) > 0
+                } == true
+                if (minutes in 1..60 && validGroup && state.currentTimeRequest()?.status != "pending")
+                    client?.requestTime(minutes, group)
+            } else {
+                val id = intent.getStringExtra("app_id")
+                if (id != null && appPolicies.pendingRequests().any { it.id == id })
+                    client?.requestApp(id)
+            }
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             state.trackingEnabled = false
             stopSelf()
@@ -171,7 +189,8 @@ class TrackingService : Service(), ScreenGuardClient.Events {
                 { appLedger.snapshot() },
                 { appLedger.foregroundApp() },
                 appPolicies,
-                { DnsVpnService.isActive(this) }
+                { DnsVpnService.isActive(this) },
+                { ledger.wireUsage() }
             )
             registerReceiver(dnsStateReceiver,
                 IntentFilter(DnsVpnService.ACTION_STATE_CHANGED),
@@ -232,7 +251,8 @@ class TrackingService : Service(), ScreenGuardClient.Events {
     }
 
     override fun policy(decision: fr.sevenskies.screenguard.protocol.ScreenGuardProtocol.RemainingDecision) {
-        state.updateFromServer(decision, ledger.todaySeconds())
+        ledger.receivePass(decision.passRemainingSeconds)
+        state.updateFromServer(decision, ledger.countedTodaySeconds())
         // Do not record high-frequency quota updates in the persistent ring.
         Log.i("ScreenGuardSync", "server policy=" + decision.enforce +
             " remaining_min=" + decision.minutes + " local_seconds=" + ledger.todaySeconds())
@@ -246,10 +266,11 @@ class TrackingService : Service(), ScreenGuardClient.Events {
 
     override fun immediateLock() {
         diagnostics.record(AgentDiagnostics.Event.LOCK_REQUESTED)
+        ledger.receivePass(null) // a new server lock must not leave the pass active
         state.updateFromServer(
             fr.sevenskies.screenguard.protocol.ScreenGuardProtocol.RemainingDecision(
                 0, "lock", null
-            ), ledger.todaySeconds()
+            ), ledger.countedTodaySeconds()
         )
         state.message = "Verrouillage immédiat demandé par le serveur."
         updateWarnings()
@@ -299,6 +320,7 @@ class TrackingService : Service(), ScreenGuardClient.Events {
     }
 
     override fun unpaired() {
+        ledger.receivePass(null)
         appPolicies.clear()
         diagnostics.record(AgentDiagnostics.Event.AGENT_UNPAIRED)
         state.restrictionsEnabled = false
@@ -335,7 +357,7 @@ class TrackingService : Service(), ScreenGuardClient.Events {
     /** Warn once per crossed threshold, not on every 30-second heartbeat. */
     private fun updateWarnings() {
         // A parental pause preserves time; never announce "time exhausted".
-        if (!state.restrictionsEnabled || state.parentLockActive()) return
+        if (!state.restrictionsEnabled || state.parentLockActive() || state.passRemainingSeconds() > 0) return
         val result = state.policyAt(ledger.todaySeconds())
         if (result.mode != fr.sevenskies.screenguard.enforcement.EnforcementPolicy.Mode.WARN &&
             result.mode != fr.sevenskies.screenguard.enforcement.EnforcementPolicy.Mode.LOCK) return
@@ -399,6 +421,8 @@ class TrackingService : Service(), ScreenGuardClient.Events {
     companion object {
         const val ACTION_START = "fr.sevenskies.screenguard.START_TRACKING"
         const val ACTION_STOP = "fr.sevenskies.screenguard.STOP_TRACKING"
+        const val ACTION_REQUEST_TIME = "fr.sevenskies.screenguard.REQUEST_TIME"
+        const val ACTION_REQUEST_APP = "fr.sevenskies.screenguard.REQUEST_APP"
         private const val CHANNEL_ID = "screen_guard_tracking"
         private const val NOTIFICATION_ID = 2201
         private const val SAMPLE_INTERVAL_MILLIS = 10_000L
