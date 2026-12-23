@@ -34,4 +34,16 @@ class ReconnectBackoffTest {
         assertTrue(ReconnectBackoff.mayRefresh(60_000L, 60_000L, false))
         assertTrue(ReconnectBackoff.mayRefresh(11_000L, 60_000L, true))
     }
+    @Test fun unreachableServerRetriesAtLeastEveryThirtySeconds() {
+        var index = 0
+        val delays = mutableListOf<Long>()
+        repeat(8) {
+            val decision = ReconnectBackoff.afterDisconnect(index, 0, connectFailed = true)
+            delays.add(decision.delaySeconds)
+            index = decision.nextIndex
+        }
+        assertEquals(listOf(5L, 10L, 30L, 30L, 30L, 30L, 30L, 30L), delays)
+        assertEquals(300L, ReconnectBackoff.afterDisconnect(index, 20L).delaySeconds)
+    }
+
 }

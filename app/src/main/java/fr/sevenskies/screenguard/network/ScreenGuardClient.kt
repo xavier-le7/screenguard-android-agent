@@ -54,20 +54,22 @@ class ScreenGuardClient(
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        // The parser accepts an application-level pong with payload:null.
-        // Transport pings reveal half-open sockets after Samsung Doze.
-        .pingInterval(60, TimeUnit.SECONDS)
+        // ScreenGuard responds to control pings with a pong and JSON pong.
+        // OkHttp cancels a socket that misses a matching transport pong.
+        .pingInterval(ReconnectBackoff.PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .build()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
 
     @Volatile private var socket: WebSocket? = null
     @Volatile private var closed = false
     @Volatile private var connected = false
-    @Volatile private var lastResponseElapsed = 0L
+    @Volatile private var lastInboundElapsed = 0L
     @Volatile private var lastAttemptElapsed = 0L
     @Volatile private var connectedAtElapsed = 0L
     @Volatile private var nextRetryEligibleElapsed = 0L
     private var heartbeatTask: ScheduledFuture<*>? = null
+    private var watchdogTask: ScheduledFuture<*>? = null
     private var reconnectTask: ScheduledFuture<*>? = null
     @Volatile private var retry = 0
     private val requestedApps = mutableSetOf<String>()
@@ -135,15 +137,18 @@ class ScreenGuardClient(
             if (closed || store.loadToken() == null) return@execute
             val current = socket
             if (connected && current != null) {
-                val noReply = SystemClock.elapsedRealtime() - lastResponseElapsed > 90_000L
+                val noReply = SystemClock.elapsedRealtime() - lastInboundElapsed >=
+                    ReconnectBackoff.READ_TIMEOUT_MILLIS
                 if (!noReply) {
                     runCatching { sendQuotaSnapshot(current) }.onSuccess {
                         return@execute
                     }
                 }
                 // Stale connection: reconnect rather than enqueue indefinitely.
-                resetSocket()
+                failConnection(current, "Hors ligne — utilisation enregistrée localement.")
             }
+            // Do not repeatedly cancel a still pending TLS/WebSocket handshake.
+            if (socket != null && !connected) return@execute
             val now = SystemClock.elapsedRealtime()
             // Normal wake/usage refresh must respect the exponential backoff.
             // A validated network transition may retry sooner (still at most
@@ -174,6 +179,17 @@ class ScreenGuardClient(
         }
     }
 
+    private fun onSocketEvent(webSocket: WebSocket, action: () -> Unit) {
+        if (closed) return
+        // WebSocket callbacks and reconnect/refresh timers share one executor.
+        // This also ensures socket assignment happens before onOpen is processed.
+        try {
+            scheduler.execute { if (!closed && socket === webSocket) action() }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Client closed between receiving a callback and scheduling it.
+        }
+    }
+
     private fun connectSocket() {
         if (closed) return
         val token = store.loadToken()
@@ -191,123 +207,137 @@ class ScreenGuardClient(
 
         val ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (closed || socket !== webSocket) {
-                    webSocket.close(1000, "stale connection")
-                    return
-                }
-                // Short-lived authenticated WebSockets do not prove the
-                // server accepted the agent. Do not reset the retry stage.
-                connectedAtElapsed = SystemClock.elapsedRealtime()
-                nextRetryEligibleElapsed = 0L
-                requestedApps.clear()
-                connected = true
-                lastResponseElapsed = SystemClock.elapsedRealtime()
-                webSocket.send(ScreenGuardProtocol.agentHello(
-                    store.machineId, hostname(), TimeZone.getDefault().id,
-                    BuildConfig.VERSION_NAME,
-                    buildList {
-                        if (appUsageSnapshot != null) add("app_usage")
-                        // The server's only web-filter indication is its
-                        // availability badge. Reflect *running* DNS VPN only;
-                        // this does not imply DoH/DoT bypass resistance.
-                        if (webFilterRunning?.invoke() == true) add("web_filter")
-                    }
-                ))
-                webSocket.send(ScreenGuardProtocol.userListUpdate(store.child))
-                sendQuotaSnapshot(webSocket)
-                events.status("Serveur connecté — synchronisation active.")
-                heartbeatTask?.cancel(false)
-                heartbeatTask = scheduler.scheduleAtFixedRate({
-                    if (!closed && socket === webSocket) {
-                        val elapsed = SystemClock.elapsedRealtime() - lastResponseElapsed
-                        if (elapsed > 125_000L) {
-                            events.status("Serveur sans réponse : reconnexion en cours.")
-                            webSocket.cancel()
-                        } else {
-                            runCatching { sendQuotaSnapshot(webSocket) }
-                                .onFailure {
-                                    events.status("Synchronisation : " + it.message)
-                                    webSocket.cancel()
-                                }
+                onSocketEvent(webSocket) {
+                    // Short-lived authenticated WebSockets do not prove the
+                    // server accepted the agent. Do not reset the retry stage.
+                    val now = SystemClock.elapsedRealtime()
+                    connectedAtElapsed = now
+                    nextRetryEligibleElapsed = 0L
+                    requestedApps.clear()
+                    lastInboundElapsed = now
+                    runCatching {
+                        // Hello must be the first application message. No refresh
+                        // or heartbeat can interleave with these queued sends.
+                        check(webSocket.send(ScreenGuardProtocol.agentHello(
+                            store.machineId, hostname(), TimeZone.getDefault().id,
+                            BuildConfig.VERSION_NAME,
+                            buildList {
+                                if (appUsageSnapshot != null) add("app_usage")
+                                if (webFilterRunning?.invoke() == true) add("web_filter")
+                            }
+                        ))) { "agent_hello was not queued" }
+                        check(webSocket.send(ScreenGuardProtocol.userListUpdate(store.child))) {
+                            "user_list_update was not queued"
                         }
+                        connected = true
+                        sendQuotaSnapshot(webSocket)
+                    }.onFailure {
+                        failConnection(webSocket, "Hors ligne — synchronisation interrompue.")
+                        return@onSocketEvent
                     }
-                }, 30, 30, TimeUnit.SECONDS)
+                    events.status("Serveur connecté — synchronisation active.")
+                    heartbeatTask?.cancel(false)
+                    heartbeatTask = scheduler.scheduleAtFixedRate({
+                        if (!closed && socket === webSocket && connected) {
+                            runCatching { sendQuotaSnapshot(webSocket) }.onFailure {
+                                failConnection(webSocket, "Hors ligne — synchronisation interrompue.")
+                            }
+                        }
+                    }, 30, 30, TimeUnit.SECONDS)
+                    watchdogTask?.cancel(false)
+                    watchdogTask = scheduler.scheduleAtFixedRate({
+                        if (!closed && socket === webSocket && connected &&
+                            SystemClock.elapsedRealtime() - lastInboundElapsed >=
+                                ReconnectBackoff.READ_TIMEOUT_MILLIS) {
+                            failConnection(webSocket, "Hors ligne — le serveur ne répond plus.")
+                        }
+                    }, ReconnectBackoff.PING_INTERVAL_SECONDS,
+                        ReconnectBackoff.PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
-                if (closed || socket !== webSocket) return
-                runCatching {
-                    val message = ScreenGuardProtocol.parse(text)
-                    when (message.type) {
-                        "pong" -> Unit // Transport still alive; not proof quota was updated.
-                        "remaining_update" -> {
-                            policyStore?.applyRemaining(message)
-                            val value = ScreenGuardProtocol.remainingForLocalUser(message)
-                            if (value != null) {
-                                lastResponseElapsed = SystemClock.elapsedRealtime()
-                                events.policy(value)
-                            } else {
-                                events.status("Connecté : quota indisponible pour UID " +
-                                    ScreenGuardProtocol.LOCAL_UID)
+                onSocketEvent(webSocket) {
+                    runCatching {
+                        val message = ScreenGuardProtocol.parse(text)
+                        lastInboundElapsed = SystemClock.elapsedRealtime()
+                        when (message.type) {
+                            "pong" -> Unit // Transport still alive; not proof quota was updated.
+                            "remaining_update" -> {
+                                policyStore?.applyRemaining(message)
+                                val value = ScreenGuardProtocol.remainingForLocalUser(message)
+                                if (value != null) {
+                                    events.policy(value)
+                                } else {
+                                    events.status("Connecté : quota indisponible pour UID " +
+                                        ScreenGuardProtocol.LOCAL_UID)
+                                }
                             }
-                        }
-                        "config_push" -> {
-                            policyStore?.applyConfig(message)
-                            requestedApps.clear()
-                            ScreenGuardProtocol.warningThresholds(message)?.let {
-                                events.warningThresholds(it)
+                            "config_push" -> {
+                                policyStore?.applyConfig(message)
+                                requestedApps.clear()
+                                ScreenGuardProtocol.warningThresholds(message)?.let {
+                                    events.warningThresholds(it)
+                                }
                             }
-                        }
-                        "update_agent" -> {
-                            events.updateRequested()
-                        }
-                        "fetch_logs" -> {
-                            // This socket is authenticated with the paired agent token.
-                            // No arbitrary file reads, system logcat or remote commands.
-                            val lines = events.diagnosticLogs()
-                            check(webSocket.send(ScreenGuardProtocol.logResponse(lines))) {
-                                "Unable to queue log_response"
+                            "update_agent" -> {
+                                events.updateRequested()
                             }
-                        }
-                        "config_reload" -> {
-                            webSocket.close(1000, "reload configuration")
-                        }
-                        "lock_now" -> {
-                            if (message.requirePayload()
-                                    .optInt("local_uid", -1) == ScreenGuardProtocol.LOCAL_UID) {
-                                events.immediateLock()
+                            "fetch_logs" -> {
+                                // This socket is authenticated with the paired agent token.
+                                // No arbitrary file reads, system logcat or remote commands.
+                                val lines = events.diagnosticLogs()
+                                check(webSocket.send(ScreenGuardProtocol.logResponse(lines))) {
+                                    "Unable to queue log_response"
+                                }
                             }
-                        }
-                        "unpair" -> {
-                            policyStore?.clear()
-                            store.clearToken()
-                            events.unpaired()
-                            events.status("Agent dissocié par le serveur.")
-                            resetSocket()
-                        }
-                        "notify_user" -> {
-                            ScreenGuardProtocol.parentMessageForLocalUser(message)?.let {
-                                events.parentMessage(it)
+                            "config_reload" -> {
+                                webSocket.close(1000, "reload configuration")
                             }
+                            "lock_now" -> {
+                                if (message.requirePayload()
+                                        .optInt("local_uid", -1) == ScreenGuardProtocol.LOCAL_UID) {
+                                    events.immediateLock()
+                                }
+                            }
+                            "unpair" -> {
+                                policyStore?.clear()
+                                store.clearToken()
+                                events.unpaired()
+                                events.status("Agent dissocié par le serveur.")
+                                resetSocket()
+                            }
+                            "notify_user" -> {
+                                ScreenGuardProtocol.parentMessageForLocalUser(message)?.let {
+                                    events.parentMessage(it)
+                                }
+                            }
+                            else -> Unit
                         }
-                        else -> Unit
-                    }
-                }.onFailure { events.status("Message non reconnu : " + it.message) }
+                    }.onFailure { events.status("Message non reconnu : " + it.message) }
+                }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (socket === webSocket && !closed) {
-                    connected = false
-                    events.status("Hors ligne — utilisation enregistrée localement.")
-                    scheduleReconnect()
+                onSocketEvent(webSocket) {
+                    // A transport/connect failure is capped at 30 s; a server
+                    // rejecting the handshake or closing after hello backs off.
+                    val unreachable = connectedAtElapsed == 0L && response == null
+                    failConnection(webSocket, "Hors ligne — utilisation enregistrée localement.",
+                        connectFailed = unreachable)
+                }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                onSocketEvent(webSocket) {
+                    failConnection(webSocket, "Connexion interrompue — reconnexion automatique.")
                 }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (socket === webSocket && !closed) {
-                    connected = false
-                    events.status("Connexion interrompue — reconnexion automatique.")
-                    scheduleReconnect()
+                onSocketEvent(webSocket) {
+                    failConnection(webSocket, "Connexion interrompue — reconnexion automatique.")
                 }
             }
         })
@@ -363,9 +393,22 @@ class ScreenGuardClient(
         }
     }
 
-    private fun scheduleReconnect() {
+    private fun failConnection(ws: WebSocket, status: String, connectFailed: Boolean = false) {
+        if (closed || socket !== ws) return
+        // Invalidate before cancel so a second OkHttp callback cannot
+        // advance retry again or cancel a newer connection.
+        socket = null
+        connected = false
+        ws.cancel()
+        events.status(status)
+        scheduleReconnect(connectFailed)
+    }
+
+    private fun scheduleReconnect(connectFailed: Boolean = false) {
         heartbeatTask?.cancel(false)
         heartbeatTask = null
+        watchdogTask?.cancel(false)
+        watchdogTask = null
         if (closed || store.loadToken() == null) return
         reconnectTask?.cancel(false)
         val now = SystemClock.elapsedRealtime()
@@ -374,7 +417,7 @@ class ScreenGuardClient(
         } else 0L
         val wasShortSession = connectedAtElapsed > 0L &&
             uptime < ReconnectBackoff.STABLE_AFTER_MILLIS
-        val decision = ReconnectBackoff.afterDisconnect(retry, uptime)
+        val decision = ReconnectBackoff.afterDisconnect(retry, uptime, connectFailed)
         retry = decision.nextIndex
         connectedAtElapsed = 0L
         nextRetryEligibleElapsed = now + decision.delaySeconds * 1_000L
@@ -392,6 +435,8 @@ class ScreenGuardClient(
     private fun resetSocket() {
         heartbeatTask?.cancel(false)
         heartbeatTask = null
+        watchdogTask?.cancel(false)
+        watchdogTask = null
         // Explicit capability reconnect after a stable session resets any
         // penalty from earlier failed handshakes.
         if (connectedAtElapsed > 0L &&

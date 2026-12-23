@@ -17,7 +17,15 @@ class AppPolicyStore(context: Context) {
 
     fun config(): AppGroupPolicy.Config? {
         val raw = prefs.getString("user_config", null) ?: return null
-        return runCatching { AppGroupPolicy.fromUserConfig(JSONObject(raw)) }.getOrNull()
+        return runCatching {
+            // Upgrades from the previous release already have config_received_at.
+            // Never reuse yesterday's extra time, positive or negative.
+            val receivedAt = prefs.getLong("config_received_at", 0L)
+            val date = java.time.Instant.ofEpochMilli(receivedAt)
+                .atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val adjustmentApplies = date == LocalDate.now()
+            AppGroupPolicy.fromUserConfig(JSONObject(raw), adjustmentApplies)
+        }.getOrNull()
     }
 
     /** Additive parent_lock field from ScreenGuard 0.10.22 config_push. */
@@ -57,8 +65,7 @@ class AppPolicyStore(context: Context) {
                 val config = AppGroupPolicy.fromUserConfig(user)
                 // Keep queued requests until the server confirms a decision.
                 val outstanding = pendingRequests().filter {
-                    config.approved != null &&
-                        it.id !in config.approved && it.id !in config.denied
+                    AppGroupPolicy.decide(config, it, emptyMap(), emptyMap()).needsApproval
                 }
                 saveRequests(outstanding)
                 return
