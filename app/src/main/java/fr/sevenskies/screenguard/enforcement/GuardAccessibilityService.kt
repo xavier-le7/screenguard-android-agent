@@ -26,6 +26,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import fr.sevenskies.screenguard.R
 import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
 import fr.sevenskies.screenguard.storage.AgentStore
 import fr.sevenskies.screenguard.storage.AppPolicyStore
@@ -424,20 +425,6 @@ class GuardAccessibilityService : AccessibilityService() {
                 }
             }
         })
-        if (reason != "group_limit" && !pending) content.addView(Button(this).apply {
-            text = getString(R.string.child_ask_app)
-            setOnClickListener {
-                if (appPolicies.queueApproval(app)) {
-                    isEnabled = false
-                    text = getString(R.string.child_request_queued)
-                    runCatching {
-                        startService(Intent(this@GuardAccessibilityService, fr.sevenskies.screenguard.tracking.TrackingService::class.java)
-                            .setAction(fr.sevenskies.screenguard.tracking.TrackingService.ACTION_REQUEST_APP)
-                            .putExtra("app_id", app.id))
-                    }
-                }
-            }
-        })
         content.addView(Button(this).apply {
             text = loc("Retour à l'accueil")
             setOnClickListener {
@@ -520,6 +507,20 @@ class GuardAccessibilityService : AccessibilityService() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(0, 22, 0, 30)
+        })
+        if (reason != "group_limit" && !pending) content.addView(Button(this).apply {
+            text = getString(R.string.child_ask_app)
+            setOnClickListener {
+                if (appPolicies.queueApproval(app)) {
+                    isEnabled = false
+                    text = getString(R.string.child_request_queued)
+                    runCatching {
+                        startService(Intent(this@GuardAccessibilityService, fr.sevenskies.screenguard.tracking.TrackingService::class.java)
+                            .setAction(fr.sevenskies.screenguard.tracking.TrackingService.ACTION_REQUEST_APP)
+                            .putExtra("app_id", app.id))
+                    }
+                }
+            }
         })
         content.addView(Button(this).apply {
             text = loc("Retour à l'accueil")
