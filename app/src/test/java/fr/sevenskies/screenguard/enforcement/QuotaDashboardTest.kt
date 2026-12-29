@@ -75,4 +75,16 @@ class QuotaDashboardTest {
         assertEquals(QuotaDashboard.Quality.ESTIMATE, QuotaDashboard.groups(config,
             today, epoch, emptyMap(), epoch, emptyMap(), epoch - 91000).single().quality)
     }
+    @Test fun hardBlockedGroupIsHiddenEvenIfItHasAQuotaAndIsRenamed() {
+        val games = group("Games", 0).copy(builtin = "games")
+        val hardBlock = group("renamed", 30).copy(builtin = "blocked")
+        val custom = group("Blocked", 15)
+        val rows = QuotaDashboard.groups(cfg(games, hardBlock, custom), today, epoch,
+            emptyMap(), epoch, emptyMap(), epoch)
+        assertEquals(listOf("Games", "Blocked"), rows.map { it.id })
+        assertEquals("games", rows[0].builtin)
+        assertEquals(0L, rows[0].remainingSeconds)
+        assertEquals(900L, rows[1].remainingSeconds)
+        assertNull(rows[1].builtin)
+    }
 }

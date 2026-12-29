@@ -324,4 +324,8 @@
     <string name="quota_dashboard_waiting">Warten auf heutige Daten</string>
     <string name="quota_dashboard_estimate">Letzte Schätzung, Daten nicht aktuell</string>
     <string name="quota_dashboard_under_minute">&lt; 1 min</string>
+    <string name="app_group_games">Spiele</string>
+    <string name="app_group_browsers">Webbrowser</string>
+    <string name="app_group_tools">Werkzeuge</string>
+    <string name="app_group_system">System</string>
 </resources>

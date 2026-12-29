@@ -32,7 +32,8 @@ object QuotaDashboard {
 
     enum class Quality { CURRENT, ESTIMATE, UNKNOWN }
     data class GroupRow(val id: String, val name: String, val budgetSeconds: Long,
-                        val remainingSeconds: Long?, val quality: Quality)
+                        val remainingSeconds: Long?, val quality: Quality,
+                        val builtin: String? = null)
 
     fun groups(config: AppGroupPolicy.Config?, today: LocalDate, nowMillis: Long,
                local: Map<String, Long>?, localCheckpointMillis: Long,
@@ -44,10 +45,13 @@ object QuotaDashboard {
             else -> Quality.CURRENT
         }
         return config?.groups.orEmpty().mapNotNull { group ->
+            // The permanent deny bucket is not a time allowance. Keep ordinary
+            // zero-minute groups visible (e.g. Games blocked for this weekday).
+            if (group.builtin == "blocked") return@mapNotNull null
             val budget = AppGroupPolicy.budgetSeconds(group, today) ?: return@mapNotNull null
             val remaining = if (budget == 0L) 0L else if (local != null && elsewhere != null)
                 AppGroupPolicy.remainingForGroup(group, local, elsewhere, today) else null
-            GroupRow(group.id, group.name, budget, remaining, quality)
+            GroupRow(group.id, group.name, budget, remaining, quality, group.builtin)
         }
     }
 }
