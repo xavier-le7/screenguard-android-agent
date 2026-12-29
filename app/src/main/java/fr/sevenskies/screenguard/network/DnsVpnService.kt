@@ -1,12 +1,12 @@
 package fr.sevenskies.screenguard.network
 
+import fr.sevenskies.screenguard.compat.AndroidCompat
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.Context
-import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
@@ -80,12 +80,11 @@ class DnsVpnService : VpnService() {
         ))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        startForeground(NOTIFICATION_ID, Notification.Builder(this, CHANNEL_ID)
+        AndroidCompat.startSpecialUseForeground(this, NOTIFICATION_ID, Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("ScreenGuard — filtrage DNS")
             .setContentText("Filtrage des domaines par VPN local")
-            .setContentIntent(open).setOngoing(true).build(),
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            .setContentIntent(open).setOngoing(true).build())
 
         // TUN descriptors are NON-BLOCKING by default. A blocking read loop
         // would otherwise see an empty buffer/EAGAIN and stop the VPN before
@@ -251,7 +250,7 @@ class DnsVpnService : VpnService() {
     private fun notifyTrackingStateChanged() {
         // Intra-app broadcast: notify the already-running tracking agent to
         // reconnect, since the server only updates capabilities on WS hello.
-        sendBroadcast(Intent(ACTION_STATE_CHANGED).setPackage(packageName))
+        AndroidCompat.sendInternalBroadcast(this, ACTION_STATE_CHANGED)
     }
 
     override fun onRevoke() {

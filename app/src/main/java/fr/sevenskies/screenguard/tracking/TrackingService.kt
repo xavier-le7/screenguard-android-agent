@@ -1,5 +1,6 @@
 package fr.sevenskies.screenguard.tracking
 
+import fr.sevenskies.screenguard.compat.AndroidCompat
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,11 +10,9 @@ import android.content.Intent
 import android.net.Uri
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -171,10 +170,7 @@ class TrackingService : Service(), ScreenGuardClient.Events {
         }
         if (!running) {
             createNotificationChannel()
-            startForeground(
-                NOTIFICATION_ID, createNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
+            AndroidCompat.startSpecialUseForeground(this, NOTIFICATION_ID, createNotification())
             running = true
             state.trackingEnabled = true
             state.serviceRunning = true
@@ -196,16 +192,11 @@ class TrackingService : Service(), ScreenGuardClient.Events {
                 { DnsVpnService.isActive(this) },
                 { ledger.wireUsage() }
             )
-            registerReceiver(dnsStateReceiver,
-                IntentFilter(DnsVpnService.ACTION_STATE_CHANGED),
-                Context.RECEIVER_NOT_EXPORTED)
+            AndroidCompat.registerInternalReceiver(this, dnsStateReceiver, DnsVpnService.ACTION_STATE_CHANGED)
             dnsStateReceiverRegistered = true
             client?.connect()
             // Screen-unlock triggers a refresh even after prolonged Doze.
-            registerReceiver(wakeReceiver, IntentFilter().apply {
-                addAction(Intent.ACTION_SCREEN_ON)
-                addAction(Intent.ACTION_USER_PRESENT)
-            }, Context.RECEIVER_NOT_EXPORTED)
+            AndroidCompat.registerWakeReceiver(this, wakeReceiver)
             receiverRegistered = true
             connectivity = getSystemService(ConnectivityManager::class.java)
             runCatching {

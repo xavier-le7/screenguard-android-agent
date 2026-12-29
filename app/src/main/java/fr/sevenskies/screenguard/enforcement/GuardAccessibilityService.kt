@@ -1,11 +1,12 @@
 package fr.sevenskies.screenguard.enforcement
 
+import fr.sevenskies.screenguard.compat.AndroidCompat
+import fr.sevenskies.screenguard.compat.CompactLayout
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
@@ -26,6 +27,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import fr.sevenskies.screenguard.R
@@ -115,10 +117,7 @@ class GuardAccessibilityService : AccessibilityService() {
         // React immediately to wake/unlock, with the existing poll as fallback.
         if (!wakeReceiverRegistered) {
             wakeReceiverRegistered = runCatching {
-                registerReceiver(wakeReceiver, IntentFilter().apply {
-                    addAction(Intent.ACTION_USER_PRESENT)
-                    addAction(Intent.ACTION_SCREEN_ON)
-                }, Context.RECEIVER_NOT_EXPORTED)
+                AndroidCompat.registerWakeReceiver(this, wakeReceiver)
                 true
             }.onFailure { Log.w("ScreenGuardGuard", "Wake receiver unavailable; using poll", it) }
                 .getOrDefault(false)
@@ -412,11 +411,26 @@ class GuardAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private val compactLayout: Boolean
+        get() = resources.configuration.let { CompactLayout.isCompact(it.screenWidthDp, it.screenHeightDp) }
+
+    // Keep an opaque, full-window blocking surface even when the controls
+    // need to scroll (including when the keyboard reduces the available height).
+    private fun overlaySurface(content: LinearLayout, color: Int): View =
+        if (!compactLayout) content else ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(color)
+            addView(content, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
     private fun showSettingsOverlay() {
         if (overlayKind == "settings" && overlay != null) return
         hideOverlay()
         val scale = resources.displayMetrics.density
-        val padding = (24 * scale).toInt()
+        val padding = ((if (compactLayout) 12 else 24) * scale).toInt()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -425,14 +439,14 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         content.addView(TextView(this).apply {
             text = loc("Réglage protégé")
-            textSize = 27f
+            textSize = if (compactLayout) 22f else 27f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
         })
         content.addView(TextView(this).apply {
             text = loc("Ce réglage peut modifier la protection ScreenGuard. ") +
                 loc("Le code parent autorise les réglages sensibles pendant 15 minutes.")
-            textSize = 17f
+            textSize = if (compactLayout) 15f else 17f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(0, padding / 2, 0, padding)
@@ -492,9 +506,10 @@ class GuardAccessibilityService : AccessibilityService() {
             title = "ScreenGuard - autorisation parentale"
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
+        val surface = overlaySurface(content, Color.rgb(18, 30, 49))
         runCatching {
-            windows.addView(content, params)
-            overlay = content
+            windows.addView(surface, params)
+            overlay = surface
             overlayKind = "settings"
         }.onFailure {
             state.message = "Protection des paramètres indisponible : " +
@@ -536,12 +551,13 @@ class GuardAccessibilityService : AccessibilityService() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(36, 36, 36, 36)
+            val padding = if (compactLayout) (12 * resources.displayMetrics.density).toInt() else 36
+            setPadding(padding, padding, padding, padding)
             setBackgroundColor(Color.rgb(18, 26, 42))
         }
         content.addView(TextView(this).apply {
             text = loc("Application protégée")
-            textSize = 27f
+            textSize = if (compactLayout) 22f else 27f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         })
@@ -551,10 +567,10 @@ class GuardAccessibilityService : AccessibilityService() {
                 "parent_denied" -> loc("Cette application est bloquée par les parents.")
                 else -> loc("Le temps autorisé pour cette application est terminé.")
             }
-            textSize = 17f
+            textSize = if (compactLayout) 15f else 17f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(0, 22, 0, 30)
+            setPadding(0, if (compactLayout) 10 else 22, 0, if (compactLayout) 14 else 30)
         })
         if (reason != "group_limit" && !pending) content.addView(Button(this).apply {
             text = getString(R.string.child_ask_app)
@@ -585,9 +601,10 @@ class GuardAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER; title = "ScreenGuard - application restreinte" }
+        val surface = overlaySurface(content, Color.rgb(18, 26, 42))
         runCatching {
-            windows.addView(content, params)
-            overlay = content
+            windows.addView(surface, params)
+            overlay = surface
             overlayKind = "app"
             overlayAppReason = displayReason
             overlayAppId = app.id
@@ -605,13 +622,14 @@ class GuardAccessibilityService : AccessibilityService() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(36, 36, 36, 36)
+            val padding = if (compactLayout) (12 * resources.displayMetrics.density).toInt() else 36
+            setPadding(padding, padding, padding, padding)
             setBackgroundColor(Color.rgb(18, 26, 42))
         }
         val heading = TextView(this).apply {
             text = if (parentLocked) loc("Verrouillé par un parent")
                 else loc("Temps d'écran terminé")
-            textSize = 27f
+            textSize = if (compactLayout) 22f else 27f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
@@ -624,9 +642,9 @@ class GuardAccessibilityService : AccessibilityService() {
                     loc(" sont épuisés. ") +
                     loc("Les applications restent fermées jusqu'à autorisation.")
             }
-            textSize = 17f
+            textSize = if (compactLayout) 15f else 17f
             gravity = Gravity.CENTER
-            setPadding(0, 22, 0, 30)
+            setPadding(0, if (compactLayout) 10 else 22, 0, if (compactLayout) 14 else 30)
             setTextColor(Color.WHITE)
         }
         val home = Button(this).apply {
@@ -647,9 +665,10 @@ class GuardAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER; title = "ScreenGuard - blocage applications" }
+        val surface = overlaySurface(content, Color.rgb(18, 26, 42))
         runCatching {
-            windows.addView(content, params)
-            overlay = content
+            windows.addView(surface, params)
+            overlay = surface
             overlayKind = "quota"
             quotaOverlayWasParentLock = parentLocked
             OverlayUsageGate.begin(this)

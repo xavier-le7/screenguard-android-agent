@@ -17,11 +17,20 @@ android {
 
     defaultConfig {
         applicationId = "fr.sevenskies.screenguard.agent"
-        minSdk = 34
+        minSdk = 31
         targetSdk = 35
-        versionCode = 31
+        versionCode = 32
         versionName = "0.10.38"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // Dedicated compatibility gate, leaving normal lint configuration unchanged.
+    if (providers.gradleProperty("screenGuardApiAudit").isPresent) {
+        lint {
+            checkOnly += setOf("NewApi", "InlinedApi")
+            warningsAsErrors = true
+            abortOnError = true
+        }
     }
 
     signingConfigs {
