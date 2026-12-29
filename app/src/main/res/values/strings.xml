@@ -291,4 +291,9 @@
     <string name="sg_7a79255b" formatted="false">Les notifications sont nécessaires pour afficher les messages parentaux.</string>
     <string name="sg_8ece7ff3" formatted="false">Nom du profil enfant</string>
     <string name="sg_d47abdb0" formatted="false">Saisis un nom de profil.</string>
+    <string name="local_history_title">Historique des 7 derniers jours</string>
+    <string name="local_history_total">Total</string>
+    <string name="local_history_group">Groupe : %1$s</string>
+    <string name="local_history_app">Application : %1$s</string>
+    <string name="local_history_explanation">Temps enregistré sur cette tablette uniquement. Un tiret indique une valeur non enregistrée, pas nécessairement zéro.</string>
 </resources>

@@ -291,4 +291,9 @@
     <string name="sg_7a79255b" formatted="false">Notifications are required to display messages from parents.</string>
     <string name="sg_8ece7ff3" formatted="false">Child profile name</string>
     <string name="sg_d47abdb0" formatted="false">Enter a profile name.</string>
+    <string name="local_history_title">Last 7 days</string>
+    <string name="local_history_total">Total</string>
+    <string name="local_history_group">Group: %1$s</string>
+    <string name="local_history_app">App: %1$s</string>
+    <string name="local_history_explanation">Recorded time on this tablet only. A dash means not recorded, not necessarily zero.</string>
 </resources>
