@@ -1,4 +1,4 @@
-name: Signed Android 0.10.38 release candidate 2
+name: Signed Android 0.10.38 release candidate 3
 
 # Only trusted direct commits to the owner's dev branch can use release secrets.
 # Never enable this workflow on pull_request or pull_request_target.
@@ -83,7 +83,7 @@ jobs:
           test "$(grep -c 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/candidate-signing.txt")" -ge 1
           PACKAGE="$("$AAPT" dump badging "$APK" | grep '^package:' | head -n 1)"
           case "$PACKAGE" in
-            *"name='fr.sevenskies.screenguard.agent'"*"versionCode='29'"*"versionName='0.10.38'"*) ;;
+            *"name='fr.sevenskies.screenguard.agent'"*"versionCode='30'"*"versionName='0.10.38'"*) ;;
             *) echo "::error::Incorrect app ID, versionCode, or versionName: $PACKAGE"; exit 1 ;;
           esac
           if "$AAPT" dump badging "$APK" | grep -q '^application-debuggable'; then
@@ -104,19 +104,19 @@ jobs:
             echo "::error::Candidate not signed with the stable certificate."
             exit 1
           fi
-          echo "Verified: same signing cert as published stable APK, same package, versionCode 29 > stable 26 and RC1 28, non-debuggable."
+          echo "Verified: same signing cert as published stable APK, same package, versionCode 30 > stable 26, RC1 28 and RC2 29, non-debuggable."
       - name: Package installable APK and checksum
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p candidate
-          NAME="screenguard-android-agent-v0.10.38-rc2.apk"
+          NAME="screenguard-android-agent-v0.10.38-rc3.apk"
           cp app/build/outputs/apk/release/app-release.apk "candidate/$NAME"
           (cd candidate && sha256sum "$NAME" > "$NAME.sha256")
       - name: Archive signed installable candidate
         uses: actions/upload-artifact@v4
         with:
-          name: screenguard-android-agent-v0.10.38-rc2-signed
+          name: screenguard-android-agent-v0.10.38-rc3-signed
           path: candidate/
           if-no-files-found: error
           retention-days: 14
@@ -127,24 +127,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TAG="android-v0.10.38-rc2"
+          TAG="android-v0.10.38-rc3"
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Candidate release already exists; never overwrite a previously signed release."
             exit 0
           fi
           cat > "$RUNNER_TEMP/candidate-notes.md" <<'NOTES'
-          ## Android 0.10.38 release candidate 2 — TEST ONLY
+          ## Android 0.10.38 release candidate 3 — TEST ONLY
 
           Signed by the same maintainer certificate as stable v0.10.35 (verified against the published stable APK).
-          Android package: `fr.sevenskies.screenguard.agent`, versionCode 29, non-debuggable.
-          Install over signed stable v0.10.35 (code 26), v0.10.36-rc1 (code 27) or v0.10.38-rc1 (code 28) without uninstalling; pairing and history should be preserved.
+          Android package: `fr.sevenskies.screenguard.agent`, versionCode 30, non-debuggable.
+          Install over signed stable v0.10.35 (code 26), v0.10.36-rc1 (code 27), v0.10.38-rc1 (code 28) or v0.10.38-rc2 (code 29) without uninstalling; pairing and history should be preserved.
 
-          RC2 addresses the Android app-usage audit: independent foreground and screen-time fallback collection, separate freshness, activity-aware foreground accounting, non-destructive checkpoint recovery, local-only live window evidence for future intervals, aggregate diagnostics. Existing app/group/global quota and pass accounting remains server-compatible; no new permissions. The separate official parent app may still need manual refresh.
-          Device verification is required; see `docs/releases/v0.10.38-rc2.md`. This is not a stable release.
+          RC3 retains the RC2 accounting fixes and separates the child dashboard's authorized screen time, end-of-window countdown and limited application groups. Daily group allowances use the same local + other-device usage as enforcement. Missing/stale data, parent passes and global locks are labelled; no new permissions or changes to restriction semantics.
+          Device verification is required; see `docs/releases/v0.10.38-rc3.md`. This is not a stable release.
           NOTES
           gh release create "$TAG" candidate/*.apk candidate/*.apk.sha256 \
             --target "$GITHUB_SHA" \
-            --title "ScreenGuard Android v0.10.38-rc2 (signed test APK)" \
+            --title "ScreenGuard Android v0.10.38-rc3 (signed test APK)" \
             --notes-file "$RUNNER_TEMP/candidate-notes.md" \
             --prerelease
           gh release view "$TAG" --json url,assets,isPrerelease

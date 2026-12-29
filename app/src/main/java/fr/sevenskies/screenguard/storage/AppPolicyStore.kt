@@ -96,10 +96,14 @@ class AppPolicyStore(context: Context) {
         }
     }
 
-    fun elsewhere(): Map<String, Long> {
-        if (prefs.getString("elsewhere_date", null) != LocalDate.now().toString()) return emptyMap()
-        val raw = runCatching { JSONObject(prefs.getString("elsewhere", "{}")) }
-            .getOrDefault(JSONObject())
+    fun elsewhere(): Map<String, Long> = elsewhereForDay(LocalDate.now()).orEmpty()
+
+    /** Empty is a valid zero-use server receipt; null is no receipt for the day. */
+    fun elsewhereForDay(day: LocalDate): Map<String, Long>? {
+        val fields = prefs.all
+        if (fields["elsewhere_date"] != day.toString()) return null
+        val raw = runCatching { JSONObject(fields["elsewhere"] as? String ?: "{}") }
+            .getOrNull() ?: return null
         return raw.keys().asSequence().associateWith { raw.optLong(it, 0L).coerceAtLeast(0L) }
     }
 

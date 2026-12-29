@@ -307,4 +307,22 @@
     <string name="child_parent_pass">Parent pass</string>
     <string name="child_request_approved">Approved by parents.</string>
     <string name="child_request_declined">Declined by parents.</string>
+    <string name="quota_dashboard_global_title">AUTHORIZED SCREEN TIME</string>
+    <string name="quota_dashboard_window_title">END OF ALLOWED HOURS</string>
+    <string name="quota_dashboard_pass_title">PARENT PASS</string>
+    <string name="quota_dashboard_unlimited">Unlimited</string>
+    <string name="quota_dashboard_no_daily_limit">No daily screen-time quota set</string>
+    <string name="quota_dashboard_until">Allowed hours end at %1$s</string>
+    <string name="quota_dashboard_blocked">Locked</string>
+    <string name="quota_dashboard_parent_lock">Locked by a parent</string>
+    <string name="quota_dashboard_groups_title">GROUP QUOTAS</string>
+    <string name="quota_dashboard_shared">Remaining time shared across devices</string>
+    <string name="quota_dashboard_group">Group</string>
+    <string name="quota_dashboard_paused">Group quotas paused during the parent pass.</string>
+    <string name="quota_dashboard_global_blocked">The global lock takes priority.</string>
+    <string name="quota_dashboard_spent">Time used up</string>
+    <string name="quota_dashboard_budget">Daily quota: %1$s</string>
+    <string name="quota_dashboard_waiting">Waiting for today’s data</string>
+    <string name="quota_dashboard_estimate">Last estimate, data needs updating</string>
+    <string name="quota_dashboard_under_minute">&lt; 1 min</string>
 </resources>

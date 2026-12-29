@@ -262,4 +262,20 @@ class ScreenGuardProtocolTest {
         assertEquals(90L, decision.passRemainingSeconds)
         assertEquals("approved", decision.timeRequest?.status)
     }
+    @Test fun dailyLimitMetadataDistinguishesNullMissingAndZero() {
+        fun decision(extra: String): ScreenGuardProtocol.RemainingDecision {
+            val message = ScreenGuardProtocol.parse("""{"type":"remaining_update","payload":{"users":[{"local_uid":1000,"remaining_minutes":165,"enforce":"allow"$extra}]}}""")
+            return ScreenGuardProtocol.remainingForLocalUser(message)!!
+        }
+        assertFalse(decision("").limitTodayKnown)
+        val unlimited = decision(",\"limit_today_minutes\":null")
+        assertTrue(unlimited.limitTodayKnown)
+        assertNull(unlimited.limitTodayMinutes)
+        val zero = decision(",\"limit_today_minutes\":0")
+        assertTrue(zero.limitTodayKnown)
+        assertEquals(0, zero.limitTodayMinutes)
+        val finite = decision(",\"limit_today_minutes\":90")
+        assertTrue(finite.limitTodayKnown)
+        assertEquals(90, finite.limitTodayMinutes)
+    }
 }

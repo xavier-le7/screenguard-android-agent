@@ -235,8 +235,23 @@ class AppUsageLedger(private val context: Context) {
     }
 
     fun todayGroupSeconds(): Map<String, Long> = synchronized(LOCK) {
-        val day = LocalDate.now(zone).toString() + "|"
-        parseTotals("groups").filterKeys { it.startsWith(day) }
+        groupSecondsForDay(LocalDate.now(zone))
+    }
+
+    data class GroupReading(val seconds: Map<String, Long>, val checkpointMillis: Long)
+
+    /** Read counters and their checkpoint under one lock, without collecting usage. */
+    fun dashboardGroupReading(day: LocalDate): GroupReading? = synchronized(LOCK) {
+        val checkpoint = prefs.getLong("checkpoint", 0L)
+        if (checkpoint <= 0L ||
+            java.time.Instant.ofEpochMilli(checkpoint).atZone(zone).toLocalDate() != day)
+            return@synchronized null
+        GroupReading(groupSecondsForDay(day), checkpoint)
+    }
+
+    private fun groupSecondsForDay(day: LocalDate): Map<String, Long> {
+        val prefix = day.toString() + "|"
+        return parseTotals("groups").filterKeys { it.startsWith(prefix) }
             .mapKeys { it.key.substringAfter('|') }.mapValues { it.value / 1000L }
     }
 
