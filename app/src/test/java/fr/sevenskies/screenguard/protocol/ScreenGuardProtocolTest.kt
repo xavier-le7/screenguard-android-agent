@@ -56,6 +56,9 @@ class ScreenGuardProtocolTest {
         assertEquals(1000, user.getInt("local_uid"))
         assertEquals("alex", user.getString("username"))
         assertEquals("Alex", user.getString("display_name"))
+        // Android's logical child is not a Linux login/PAM account.
+        assertFalse(user.has("has_password"))
+        assertFalse(user.has("can_admin"))
     }
 
     @Test fun quotaHeartbeatIncludesLinkedUidButNeverConsumesTime() {
