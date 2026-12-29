@@ -85,7 +85,7 @@ jobs:
           AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
-          "$SDKMANAGER" --install "emulator" "system-images;android-$API;google_apis;x86_64"
+          "$SDKMANAGER" --install "platform-tools" "emulator" "system-images;android-$API;google_apis;x86_64"
           echo no | "$AVDMANAGER" create avd --force --name sg-smoke --package "system-images;android-$API;google_apis;x86_64"
       - name: Install, start and inspect dashboard
         shell: bash
@@ -95,6 +95,9 @@ jobs:
           DISPLAY_DENSITY: ${{ matrix.density }}
         run: |
           set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          command -v adb
           mkdir -p smoke
           "$ANDROID_HOME/emulator/emulator" -avd sg-smoke -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > smoke/emulator.log 2>&1 &
           EMULATOR_PID=$!
