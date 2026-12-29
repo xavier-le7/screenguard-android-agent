@@ -306,4 +306,22 @@
     <string name="child_parent_pass">Przepustka rodzicielska</string>
     <string name="child_request_approved">Zaakceptowane przez rodziców.</string>
     <string name="child_request_declined">Odrzucone przez rodziców.</string>
+    <string name="quota_dashboard_global_title">DOZWOLONY CZAS EKRANOWY</string>
+    <string name="quota_dashboard_window_title">KONIEC DOZWOLONYCH GODZIN</string>
+    <string name="quota_dashboard_pass_title">PRZEPUSTKA RODZICIELSKA</string>
+    <string name="quota_dashboard_unlimited">Bez limitu</string>
+    <string name="quota_dashboard_no_daily_limit">Nie ustawiono dziennego limitu ekranu</string>
+    <string name="quota_dashboard_until">Dozwolone godziny do %1$s</string>
+    <string name="quota_dashboard_blocked">Zablokowano</string>
+    <string name="quota_dashboard_parent_lock">Zablokowane przez rodzica</string>
+    <string name="quota_dashboard_groups_title">LIMITY GRUP</string>
+    <string name="quota_dashboard_shared">Pozostały czas wspólny dla urządzeń</string>
+    <string name="quota_dashboard_group">Grupa</string>
+    <string name="quota_dashboard_paused">Limity grup wstrzymane na czas przepustki.</string>
+    <string name="quota_dashboard_global_blocked">Blokada ogólna ma pierwszeństwo.</string>
+    <string name="quota_dashboard_spent">Czas wykorzystany</string>
+    <string name="quota_dashboard_budget">Limit dzienny: %1$s</string>
+    <string name="quota_dashboard_waiting">Oczekiwanie na dzisiejsze dane</string>
+    <string name="quota_dashboard_estimate">Ostatnie oszacowanie, dane wymagają aktualizacji</string>
+    <string name="quota_dashboard_under_minute">&lt; 1 min</string>
 </resources>

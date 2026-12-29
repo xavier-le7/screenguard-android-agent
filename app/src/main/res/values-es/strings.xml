@@ -306,4 +306,22 @@
     <string name="child_parent_pass">Pase parental</string>
     <string name="child_request_approved">Aprobado por los padres.</string>
     <string name="child_request_declined">Rechazado por los padres.</string>
+    <string name="quota_dashboard_global_title">TIEMPO DE PANTALLA AUTORIZADO</string>
+    <string name="quota_dashboard_window_title">FIN DEL HORARIO PERMITIDO</string>
+    <string name="quota_dashboard_pass_title">PASE PARENTAL</string>
+    <string name="quota_dashboard_unlimited">Sin límite</string>
+    <string name="quota_dashboard_no_daily_limit">Sin cuota diaria de pantalla</string>
+    <string name="quota_dashboard_until">Horario permitido hasta las %1$s</string>
+    <string name="quota_dashboard_blocked">Bloqueado</string>
+    <string name="quota_dashboard_parent_lock">Bloqueado por un padre</string>
+    <string name="quota_dashboard_groups_title">CUOTAS DE GRUPOS</string>
+    <string name="quota_dashboard_shared">Tiempo restante compartido entre dispositivos</string>
+    <string name="quota_dashboard_group">Grupo</string>
+    <string name="quota_dashboard_paused">Cuotas de grupo en pausa durante el pase.</string>
+    <string name="quota_dashboard_global_blocked">El bloqueo general tiene prioridad.</string>
+    <string name="quota_dashboard_spent">Tiempo agotado</string>
+    <string name="quota_dashboard_budget">Cuota del día: %1$s</string>
+    <string name="quota_dashboard_waiting">Esperando datos de hoy</string>
+    <string name="quota_dashboard_estimate">Última estimación, datos por actualizar</string>
+    <string name="quota_dashboard_under_minute">&lt; 1 min</string>
 </resources>

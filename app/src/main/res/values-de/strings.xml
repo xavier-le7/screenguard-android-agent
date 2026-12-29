@@ -306,4 +306,22 @@
     <string name="child_parent_pass">Eltern-Freigabe</string>
     <string name="child_request_approved">Von den Eltern genehmigt.</string>
     <string name="child_request_declined">Von den Eltern abgelehnt.</string>
+    <string name="quota_dashboard_global_title">ERLAUBTE BILDSCHIRMZEIT</string>
+    <string name="quota_dashboard_window_title">ENDE DER ERLAUBTEN ZEIT</string>
+    <string name="quota_dashboard_pass_title">ELTERNFREIGABE</string>
+    <string name="quota_dashboard_unlimited">Unbegrenzt</string>
+    <string name="quota_dashboard_no_daily_limit">Kein tägliches Bildschirmzeitlimit festgelegt</string>
+    <string name="quota_dashboard_until">Erlaubte Zeit bis %1$s</string>
+    <string name="quota_dashboard_blocked">Gesperrt</string>
+    <string name="quota_dashboard_parent_lock">Von einem Elternteil gesperrt</string>
+    <string name="quota_dashboard_groups_title">GRUPPENZEITLIMITS</string>
+    <string name="quota_dashboard_shared">Verbleibende Zeit auf allen Geräten</string>
+    <string name="quota_dashboard_group">Gruppe</string>
+    <string name="quota_dashboard_paused">Gruppenlimits während der Elternfreigabe pausiert.</string>
+    <string name="quota_dashboard_global_blocked">Die globale Sperre hat Vorrang.</string>
+    <string name="quota_dashboard_spent">Zeit aufgebraucht</string>
+    <string name="quota_dashboard_budget">Tageslimit: %1$s</string>
+    <string name="quota_dashboard_waiting">Warten auf heutige Daten</string>
+    <string name="quota_dashboard_estimate">Letzte Schätzung, Daten nicht aktuell</string>
+    <string name="quota_dashboard_under_minute">&lt; 1 min</string>
 </resources>

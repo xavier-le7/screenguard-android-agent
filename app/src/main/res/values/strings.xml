@@ -307,4 +307,22 @@
     <string name="child_parent_pass">Laissez-passer parental</string>
     <string name="child_request_approved">Demande acceptée par les parents.</string>
     <string name="child_request_declined">Demande refusée par les parents.</string>
+    <string name="quota_dashboard_global_title">TEMPS D\'ÉCRAN AUTORISÉ</string>
+    <string name="quota_dashboard_window_title">FIN DE LA PLAGE AUTORISÉE</string>
+    <string name="quota_dashboard_pass_title">LAISSEZ-PASSER PARENTAL</string>
+    <string name="quota_dashboard_unlimited">Sans limite</string>
+    <string name="quota_dashboard_no_daily_limit">Aucun quota quotidien d’écran défini</string>
+    <string name="quota_dashboard_until">Plage autorisée jusqu’à %1$s</string>
+    <string name="quota_dashboard_blocked">Bloqué</string>
+    <string name="quota_dashboard_parent_lock">Verrouillé par un parent</string>
+    <string name="quota_dashboard_groups_title">QUOTAS DES GROUPES</string>
+    <string name="quota_dashboard_shared">Temps restant partagé entre les appareils</string>
+    <string name="quota_dashboard_group">Groupe</string>
+    <string name="quota_dashboard_paused">Quotas de groupe suspendus pendant le laissez-passer.</string>
+    <string name="quota_dashboard_global_blocked">Le verrouillage global reste prioritaire.</string>
+    <string name="quota_dashboard_spent">Temps épuisé</string>
+    <string name="quota_dashboard_budget">Quota du jour : %1$s</string>
+    <string name="quota_dashboard_waiting">En attente des données du jour</string>
+    <string name="quota_dashboard_estimate">Dernière estimation, données à actualiser</string>
+    <string name="quota_dashboard_under_minute">&lt; 1 min</string>
 </resources>

@@ -119,6 +119,18 @@ class TrackingStatus(context: Context) {
         get() = prefs.getInt("warned_threshold", Int.MAX_VALUE)
         set(value) { prefs.edit().putInt("warned_threshold", value).apply() }
 
+    /** Display metadata only: enforcement continues using the existing receipt. */
+    fun dashboardReceipt(today: LocalDate): fr.sevenskies.screenguard.enforcement.QuotaDashboard.Receipt? {
+        val fields = prefs.all
+        if (fields["quota_date"] != today.toString()) return null
+        return fr.sevenskies.screenguard.enforcement.QuotaDashboard.Receipt(
+            fields["dashboard_limit_known"] == true &&
+                fields["receipt_had_pass"] != true && fields["server_parent_lock_receipt"] != true,
+            (fields["dashboard_limit_minutes"] as? Int)?.takeIf { it >= 0 },
+            fields["window_end"] as? String
+        )
+    }
+
     fun updateFromServer(
         decision: ScreenGuardProtocol.RemainingDecision,
         localUsedSeconds: Long
@@ -151,6 +163,8 @@ class TrackingStatus(context: Context) {
                 decision.enforce == "lock" && decision.minutes > 0 && parentLockActive())
             .putLong("local_usage_at_receipt", localUsedSeconds)
             .putString("window_end", decision.currentWindowEndsAt)
+            .putBoolean("dashboard_limit_known", decision.limitTodayKnown)
+            .putInt("dashboard_limit_minutes", decision.limitTodayMinutes ?: -1)
             .putLong("updated_at", System.currentTimeMillis())
             .apply {
                 if (changed || bonusGranted) putInt("warned_threshold", Int.MAX_VALUE)

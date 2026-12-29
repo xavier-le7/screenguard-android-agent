@@ -189,7 +189,10 @@ object ScreenGuardProtocol {
         val enforce: String,
         val currentWindowEndsAt: String?,
         val passRemainingSeconds: Long? = null,
-        val timeRequest: TimeRequestState? = null
+        val timeRequest: TimeRequestState? = null,
+        // Missing on older receipts is not the same as an explicit null (no limit).
+        val limitTodayKnown: Boolean = false,
+        val limitTodayMinutes: Int? = null
     )
 
     data class TimeRequestState(val id: String, val minutes: Int, val status: String,
@@ -221,6 +224,7 @@ object ScreenGuardProtocol {
         for (index in 0 until users.length()) {
             val entry = users.optJSONObject(index) ?: continue
             if (entry.optInt("local_uid", -1) != LOCAL_UID) continue
+            val dailyLimit = entry.optInt("limit_today_minutes", -1).takeIf { it >= 0 }
             return RemainingDecision(
                 minutes = entry.getInt("remaining_minutes"),
                 enforce = entry.getString("enforce"),
@@ -228,7 +232,10 @@ object ScreenGuardProtocol {
                     .takeIf { it.isNotEmpty() && it != "null" },
                 passRemainingSeconds = entry.optLong("pass_remaining_seconds", 0L)
                     .takeIf { it in 1L..86_400L },
-                timeRequest = parseTimeRequest(entry)
+                timeRequest = parseTimeRequest(entry),
+                limitTodayKnown = entry.has("limit_today_minutes") &&
+                    (entry.isNull("limit_today_minutes") || dailyLimit != null),
+                limitTodayMinutes = dailyLimit
             )
         }
         return null

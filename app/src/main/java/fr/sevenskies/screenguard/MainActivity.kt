@@ -34,10 +34,13 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
 import fr.sevenskies.screenguard.enforcement.EnforcementPolicy
+import fr.sevenskies.screenguard.enforcement.QuotaDashboard
+import fr.sevenskies.screenguard.storage.AppPolicyStore
 import fr.sevenskies.screenguard.enforcement.SensitiveSettingsPolicy
 import fr.sevenskies.screenguard.enforcement.GuardAccessibilityService
 import fr.sevenskies.screenguard.network.ScreenGuardClient
@@ -49,6 +52,9 @@ import fr.sevenskies.screenguard.storage.TrackingStatus
 import fr.sevenskies.screenguard.tracking.TrackingService
 import fr.sevenskies.screenguard.usage.UsageLedger
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /** Parent dashboard; the ScreenGuard protocol and counters are untouched. */
 class MainActivity : Activity(), ScreenGuardClient.Events {
@@ -56,13 +62,22 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     private lateinit var pairingClient: ScreenGuardClient
     private lateinit var state: TrackingStatus
     private lateinit var ledger: UsageLedger
+    private lateinit var appLedger: AppUsageLedger
+    private lateinit var appPolicies: AppPolicyStore
     private lateinit var parentPin: ParentPin
 
     private lateinit var statusTitle: TextView
     private lateinit var statusDescription: TextView
     private lateinit var connectionChip: TextView
     private lateinit var protectionChip: TextView
+    private lateinit var quotaTitle: TextView
     private lateinit var quotaFigure: TextView
+    private lateinit var groupQuotaPanel: LinearLayout
+    private var lastGroupQuotaView: GroupQuotaView? = null
+
+    private data class GroupQuotaView(
+        val rows: List<QuotaDashboard.GroupRow>, val pass: Boolean, val globallyLocked: Boolean
+    )
     private lateinit var quotaNote: TextView
     private lateinit var tabletFigure: TextView
     private lateinit var syncFigure: TextView
@@ -111,6 +126,8 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         store = AgentStore(this)
         state = TrackingStatus(this)
         ledger = UsageLedger(this)
+        appLedger = AppUsageLedger(this)
+        appPolicies = AppPolicyStore(this)
         parentPin = ParentPin(this)
         pairingClient = ScreenGuardClient(store, this)
         window.statusBarColor = NAVY
@@ -215,12 +232,19 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
 
     private fun buildQuota(root: LinearLayout) {
         val c = card(Color.WHITE)
-        c.addView(label("QUOTA PARTAGÉ RESTANT", 12f, MUTED, true))
+        quotaTitle = label("", 12f, MUTED, true)
+        quotaTitle.setText(R.string.quota_dashboard_global_title)
+        c.addView(quotaTitle)
         space(c, 4)
         quotaFigure = label("—", 44f, NAVY, true)
         c.addView(quotaFigure)
-        quotaNote = label("Même quota sur PC et tablette", 13f, MUTED)
+        quotaNote = label("", 13f, MUTED)
         c.addView(quotaNote)
+        groupQuotaPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        c.addView(groupQuotaPanel, full(-2))
         space(c, 17)
         c.addView(View(this).apply { setBackgroundColor(DIVIDER) },
             LinearLayout.LayoutParams(-1, dp(1)))
@@ -255,6 +279,85 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     }
 
     /** Time requests never grant time locally. Only an authenticated server reply can do so. */
+    /** Read-only group meters. Rebuild only when a displayed value changes. */
+    private fun renderGroupQuotas(view: GroupQuotaView) {
+        if (lastGroupQuotaView == view) return
+        lastGroupQuotaView = view
+        groupQuotaPanel.removeAllViews()
+        groupQuotaPanel.visibility = if (view.rows.isEmpty()) View.GONE else View.VISIBLE
+        if (view.rows.isEmpty()) return
+        space(groupQuotaPanel, 16)
+        groupQuotaPanel.addView(View(this).apply { setBackgroundColor(DIVIDER) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+        space(groupQuotaPanel, 12)
+        groupQuotaPanel.addView(label("", 12f, MUTED, true).apply {
+            setText(R.string.quota_dashboard_groups_title)
+        })
+        space(groupQuotaPanel, 4)
+        groupQuotaPanel.addView(label("", 12f, MUTED).apply {
+            setText(R.string.quota_dashboard_shared)
+        })
+        if (view.pass || view.globallyLocked) {
+            space(groupQuotaPanel, 4)
+            groupQuotaPanel.addView(label("", 12f, AMBER).apply {
+                setText(if (view.pass) R.string.quota_dashboard_paused
+                    else R.string.quota_dashboard_global_blocked)
+            })
+        }
+        for (row in view.rows) {
+            space(groupQuotaPanel, 12)
+            val line = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            line.addView(label("", 15f, NAVY, true).apply {
+                text = row.name.ifBlank { getString(R.string.quota_dashboard_group) }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val remaining = row.remainingSeconds
+            val figure = when (remaining) {
+                null -> "—"
+                0L -> getString(R.string.quota_dashboard_spent)
+                else -> remainingDuration(remaining)
+            }
+            line.addView(label("", 16f, when {
+                row.quality != QuotaDashboard.Quality.CURRENT -> MUTED
+                remaining == 0L -> RED
+                else -> TEAL
+            }, true).apply {
+                text = figure
+                gravity = Gravity.END
+                setPadding(dp(10), 0, 0, 0)
+            }, LinearLayout.LayoutParams(-2, -2))
+            groupQuotaPanel.addView(line, full(-2))
+            space(groupQuotaPanel, 4)
+            groupQuotaPanel.addView(label("", 12f, MUTED).apply {
+                text = getString(R.string.quota_dashboard_budget, minutes(row.budgetSeconds / 60L))
+            })
+            if (remaining != null && row.budgetSeconds > 0) {
+                space(groupQuotaPanel, 4)
+                groupQuotaPanel.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000
+                    progress = ((row.budgetSeconds - remaining).coerceIn(0L, row.budgetSeconds) *
+                        max / row.budgetSeconds).toInt()
+                    progressTintList = ColorStateList.valueOf(if (remaining == 0L) RED else TEAL)
+                    progressBackgroundTintList = ColorStateList.valueOf(DIVIDER)
+                    contentDescription = getString(R.string.quota_dashboard_budget, minutes(row.budgetSeconds / 60L))
+                }, full(6))
+            }
+            if (row.quality != QuotaDashboard.Quality.CURRENT) {
+                space(groupQuotaPanel, 3)
+                groupQuotaPanel.addView(label("", 12f, AMBER).apply {
+                    setText(if (row.quality == QuotaDashboard.Quality.UNKNOWN)
+                        R.string.quota_dashboard_waiting else R.string.quota_dashboard_estimate)
+                })
+            }
+        }
+    }
+
+    private fun remainingDuration(value: Long): String =
+        if (value in 1L..59L) getString(R.string.quota_dashboard_under_minute)
+        else minutes(value / 60L)
+
     private fun chooseTimeRequest(preselectedGroup: String? = null) {
         val request = state.currentTimeRequest()
         if (request?.status == "pending") {
@@ -813,16 +916,44 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             else -> "● À vérifier"
         }, ready && !locked && !adminMissing)
 
-        quotaFigure.text = policy.secondsRemaining?.let { minutes(it / 60L) } ?: "—"
-        quotaFigure.setTextColor(if (locked) RED else NAVY)
-        val quotaLabel = if (state.passRemainingSeconds() > 0)
-            getString(R.string.child_parent_pass)
-        else loc(when (policy.mode) {
-            EnforcementPolicy.Mode.LOCK -> "Quota épuisé ou horaire terminé"
-            EnforcementPolicy.Mode.WARN -> "Le temps autorisé touche à sa fin"
-            EnforcementPolicy.Mode.ALLOW -> "Temps restant sur PC et tablette"
-            EnforcementPolicy.Mode.UNKNOWN -> "Décision du jour indisponible"
+        val today = LocalDate.now()
+        val pass = state.passRemainingSeconds()
+        val global = QuotaDashboard.global(state.dashboardReceipt(today), policy, LocalTime.now(), pass)
+        quotaTitle.setText(when (global.kind) {
+            QuotaDashboard.GlobalKind.WINDOW -> R.string.quota_dashboard_window_title
+            QuotaDashboard.GlobalKind.PASS -> R.string.quota_dashboard_pass_title
+            else -> R.string.quota_dashboard_global_title
         })
+        quotaFigure.textSize = if (global.kind == QuotaDashboard.GlobalKind.UNLIMITED ||
+            global.kind == QuotaDashboard.GlobalKind.BLOCKED) 30f else 44f
+        quotaFigure.text = when (global.kind) {
+            QuotaDashboard.GlobalKind.UNLIMITED -> getString(R.string.quota_dashboard_unlimited)
+            QuotaDashboard.GlobalKind.BLOCKED -> getString(R.string.quota_dashboard_blocked)
+            else -> global.seconds?.let(::remainingDuration) ?: "—"
+        }
+        quotaFigure.setTextColor(if (locked) RED else NAVY)
+        val windowEnd = global.windowEnd?.format(DateTimeFormatter.ofPattern("HH:mm"))
+        val quotaLabel = when (global.kind) {
+            QuotaDashboard.GlobalKind.PASS -> getString(R.string.child_parent_pass)
+            QuotaDashboard.GlobalKind.UNLIMITED -> getString(R.string.quota_dashboard_no_daily_limit)
+            QuotaDashboard.GlobalKind.WINDOW -> getString(R.string.quota_dashboard_until, windowEnd ?: "—")
+            QuotaDashboard.GlobalKind.BLOCKED -> if (state.parentLockActive())
+                getString(R.string.quota_dashboard_parent_lock)
+                else loc("Quota épuisé ou horaire terminé")
+            QuotaDashboard.GlobalKind.UNKNOWN -> loc("Décision du jour indisponible")
+            QuotaDashboard.GlobalKind.BUDGET -> listOfNotNull(
+                loc(if (policy.mode == EnforcementPolicy.Mode.WARN)
+                    "Le temps autorisé touche à sa fin" else "Temps restant sur PC et tablette"),
+                windowEnd?.let { getString(R.string.quota_dashboard_until, it) }
+            ).joinToString("\n")
+        }
+        val reading = appLedger.dashboardGroupReading(today)
+        val groupRows = QuotaDashboard.groups(
+            if (paired) appPolicies.config() else null, today, now,
+            reading?.seconds, if (statsAllowed) reading?.checkpointMillis ?: 0L else 0L,
+            appPolicies.elsewhereForDay(today), state.lastServerUpdateMillis
+        )
+        renderGroupQuotas(GroupQuotaView(groupRows, pass > 0L && !locked, locked))
         val requestLabel = state.currentTimeRequest()?.let {
             getString(when (it.status) {
                 "pending" -> R.string.child_request_waiting

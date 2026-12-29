@@ -88,6 +88,20 @@ object AppGroupPolicy {
         }
     }
 
+    /** The same daily budget is used by enforcement and the read-only dashboard. */
+    fun budgetSeconds(group: Group, today: LocalDate): Long? {
+        val minutes = group.dailyLimits[today.dayOfWeek.value - 1] ?: return null
+        return if (minutes == 0) 0L
+            else (minutes + group.adjustmentToday).coerceAtLeast(0).toLong() * 60L
+    }
+
+    fun remainingForGroup(group: Group, localGroupSeconds: Map<String, Long>,
+                          elsewhereSeconds: Map<String, Long>, today: LocalDate): Long? =
+        budgetSeconds(group, today)?.let { budget ->
+            (budget - (localGroupSeconds[group.id] ?: 0L).coerceAtLeast(0L) -
+                (elsewhereSeconds[group.id] ?: 0L).coerceAtLeast(0L)).coerceAtLeast(0L)
+        }
+
     fun decide(
         config: Config, app: App, localGroupSeconds: Map<String, Long>,
         elsewhereSeconds: Map<String, Long>, today: LocalDate = LocalDate.now(),
@@ -109,14 +123,7 @@ object AppGroupPolicy {
             app.id !in config.approved && app.id !in config.denied &&
             group?.noApproval != true && group?.builtin != "blocked"
         val denied = config.approved != null && app.id in config.denied
-        val minutes = group?.dailyLimits?.get(today.dayOfWeek.value - 1)
-        val secondsRemaining = if (group == null || minutes == null) null else {
-            if (minutes == 0) 0L else (
-                (minutes + group.adjustmentToday).coerceAtLeast(0).toLong() * 60L -
-                    (localGroupSeconds[group.id] ?: 0L).coerceAtLeast(0L) -
-                    (elsewhereSeconds[group.id] ?: 0L).coerceAtLeast(0L)
-            ).coerceAtLeast(0L)
-        }
+        val secondsRemaining = group?.let { remainingForGroup(it, localGroupSeconds, elsewhereSeconds, today) }
         val blocked = denied || waiting || needsApproval || group?.builtin == "blocked" || secondsRemaining == 0L
         return Decision(group?.id, blocked, needsApproval, secondsRemaining,
             when {
