@@ -13,7 +13,7 @@
 
 **Stable 0.10.35:** promotes the signed 0.10.35-rc1 at the maintainer's explicit request. Includes the 0.10.24 protections plus WebSocket recovery, pending and no-approval group semantics, dated group adjustments and local seven-day history. Automated CI/signing checks passed; physical-device testing has not been independently confirmed. See [release notes and regression checklist](docs/releases/v0.10.35.md).
 
-**Development:** [0.10.38-rc1](docs/releases/v0.10.38.md) on `dev` carries forward 0.10.36 parent passes, extended hours and explicit requests, and adapts wake/unlock enforcement following the 0.10.37–0.10.38 upstream review. This candidate is not the stable release. The global screen quota still applies to all nonessential apps, whether or not a group has its own limit.
+**Development:** [0.10.38-rc2](docs/releases/v0.10.38-rc2.md) on `dev` carries forward 0.10.36 and 0.10.38-rc1 changes, and fixes independent app/group collection, foreground detection and non-destructive cumulative recovery. This candidate is not the stable release. The global screen quota still applies to all nonessential apps, whether or not a group has its own limit.
 
 | Feature | Behavior and limitations |
 | --- | --- |

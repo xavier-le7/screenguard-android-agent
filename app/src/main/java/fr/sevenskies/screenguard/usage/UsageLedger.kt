@@ -155,6 +155,16 @@ class UsageLedger(private val context: Context) {
         prefs.getLong("checkpoint", 0L)
     }
 
+    /** Atomically expose the pass intervals and their settled upper boundary. */
+    data class AppAccountingBoundary(
+        val checkpoint: Long, val passIntervals: List<BlockedInterval>, val passActive: Boolean
+    )
+    fun appAccountingBoundary(): AppAccountingBoundary = synchronized(LEDGER_LOCK) {
+        AppAccountingBoundary(prefs.getLong("checkpoint", 0L),
+            readPassIntervals(System.currentTimeMillis()),
+            PassBudget.active(readPass(), LocalDate.now(zone)))
+    }
+
     fun passIntervals(): List<BlockedInterval> = synchronized(LEDGER_LOCK) {
         readPassIntervals(System.currentTimeMillis())
     }
