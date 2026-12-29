@@ -290,4 +290,9 @@
     <string name="sg_7a79255b" formatted="false">As notificações são necessárias para mostrar mensagens dos pais.</string>
     <string name="sg_8ece7ff3" formatted="false">Nome do perfil da criança</string>
     <string name="sg_d47abdb0" formatted="false">Introduz um nome de perfil.</string>
+    <string name="local_history_title">Últimos 7 dias</string>
+    <string name="local_history_total">Total</string>
+    <string name="local_history_group">Grupo: %1$s</string>
+    <string name="local_history_app">Aplicação: %1$s</string>
+    <string name="local_history_explanation">Tempo registado apenas neste tablet. Um traço indica ausência de registo, não necessariamente zero.</string>
 </resources>

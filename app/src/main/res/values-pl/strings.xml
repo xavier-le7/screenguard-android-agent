@@ -290,4 +290,9 @@
     <string name="sg_7a79255b" formatted="false">Powiadomienia są wymagane do wyświetlania wiadomości od rodziców.</string>
     <string name="sg_8ece7ff3" formatted="false">Nazwa profilu dziecka</string>
     <string name="sg_d47abdb0" formatted="false">Wpisz nazwę profilu.</string>
+    <string name="local_history_title">Ostatnie 7 dni</string>
+    <string name="local_history_total">Razem</string>
+    <string name="local_history_group">Grupa: %1$s</string>
+    <string name="local_history_app">Aplikacja: %1$s</string>
+    <string name="local_history_explanation">Czas zarejestrowany tylko na tym tablecie. Kreska oznacza brak zapisu, niekoniecznie zero.</string>
 </resources>

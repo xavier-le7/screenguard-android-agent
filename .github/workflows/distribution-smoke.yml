@@ -4,11 +4,9 @@ on:
   # Wait for the signed public asset to have reached GHCR. A main push is
   # too early: the stable GitHub Release does not exist until signing ends.
   workflow_run:
-    workflows: ["Publish stable Android 0.10.24 to GHCR"]
+    workflows: ["Promote signed Android 0.10.35 to stable"]
     types: [completed]
   workflow_dispatch:
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -16,7 +14,7 @@ permissions:
 jobs:
   public-distribution:
     name: Anonymous Releases and GHCR download
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -24,8 +22,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BASE='https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.24'
-          NAME='screenguard-android-agent-v0.10.24.apk'
+          BASE='https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.35'
+          NAME='screenguard-android-agent-v0.10.35.apk'
           curl --fail --silent --show-error --location --retry 3 --max-time 90 \
             "$BASE/$NAME" --output "$NAME"
           curl --fail --silent --show-error --location --retry 3 --max-time 90 \
@@ -36,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          IMAGE='ghcr.io/xavier-le7/screenguard-android-agent-apk:v0.10.24'
+          IMAGE='ghcr.io/xavier-le7/screenguard-android-agent-apk:v0.10.35'
           if ! docker pull "$IMAGE"; then
             echo '::error::Cannot pull GHCR package anonymously. It may be private. Set package visibility to Public.'
             exit 1
@@ -44,7 +42,7 @@ jobs:
           CID="$(docker create "$IMAGE" /bin/true)"
           trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
           docker cp "$CID:/screenguard-android-agent.apk" ghcr-release.apk
-          RELEASE_DIGEST="$(sha256sum screenguard-android-agent-v0.10.24.apk | cut -d ' ' -f 1)"
+          RELEASE_DIGEST="$(sha256sum screenguard-android-agent-v0.10.35.apk | cut -d ' ' -f 1)"
           GHCR_DIGEST="$(sha256sum ghcr-release.apk | cut -d ' ' -f 1)"
           if [[ "$RELEASE_DIGEST" != "$GHCR_DIGEST" ]]; then
             echo "::error::GHCR package and Release assets are not bitwise identical."
