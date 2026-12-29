@@ -1,5 +1,7 @@
 package fr.sevenskies.screenguard
 
+import fr.sevenskies.screenguard.compat.AndroidCompat
+import fr.sevenskies.screenguard.compat.CompactLayout
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
@@ -142,10 +144,11 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val frame = FrameLayout(this)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(18), dp(36))
+            if (compactLayout) setPadding(dp(8), dp(10), dp(8), dp(16))
+            else setPadding(dp(18), dp(22), dp(18), dp(36))
         }
         frame.addView(column, FrameLayout.LayoutParams(
-            if (resources.configuration.smallestScreenWidthDp >= 600) dp(620)
+            if (!compactLayout && resources.configuration.smallestScreenWidthDp >= 600) dp(620)
             else ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -185,6 +188,9 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         showParentNotificationIfPresent(intent)
     }
 
+    private val compactLayout: Boolean
+        get() = resources.configuration.let { CompactLayout.isCompact(it.screenWidthDp, it.screenHeightDp) }
+
     private fun buildHeader(root: LinearLayout) {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -195,18 +201,19 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = rounded(NAVY, 15)
             contentDescription = "ScreenGuard"
-        }, LinearLayout.LayoutParams(dp(50), dp(50)))
+        }, LinearLayout.LayoutParams(dp(if (compactLayout) 38 else 50), dp(if (compactLayout) 38 else 50)))
         val names = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), 0, 0, 0)
+            setPadding(dp(if (compactLayout) 8 else 13), 0, 0, 0)
         }
-        names.addView(label("ScreenGuard", 24f, NAVY, true))
+        names.addView(label("ScreenGuard", if (compactLayout) 20f else 24f, NAVY, true))
         names.addView(label(
             if (store.child.isBlank()) Build.MODEL
             else "Tablette de ${store.child}  ·  ${Build.MODEL}",
             12f, MUTED
         ))
-        header.addView(names)
+        if (compactLayout) header.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        else header.addView(names)
         root.addView(header)
     }
 
@@ -214,18 +221,20 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val c = card(NAVY)
         c.addView(label("ÉTAT DE LA PROTECTION", 11f, Color.rgb(166, 219, 215), true))
         space(c, 10)
-        statusTitle = label("Analyse…", 25f, Color.WHITE, true)
+        statusTitle = label("Analyse…", if (compactLayout) 21f else 25f, Color.WHITE, true)
         statusDescription = label("", 14f, Color.rgb(214, 228, 239))
         c.addView(statusTitle)
         space(c, 5)
         c.addView(statusDescription)
         space(c, 15)
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chips = LinearLayout(this).apply {
+            orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        }
         connectionChip = label("", 11f, Color.WHITE, true)
         protectionChip = label("", 11f, Color.WHITE, true)
-        chips.addView(connectionChip)
+        chips.addView(connectionChip, LinearLayout.LayoutParams(-2, -2))
         chips.addView(protectionChip, LinearLayout.LayoutParams(-2, -2).apply {
-            marginStart = dp(8)
+            if (compactLayout) topMargin = dp(5) else marginStart = dp(8)
         })
         c.addView(chips)
         root.addView(c, full(-2))
@@ -237,7 +246,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         quotaTitle.setText(R.string.quota_dashboard_global_title)
         c.addView(quotaTitle)
         space(c, 4)
-        quotaFigure = label("—", 44f, NAVY, true)
+        quotaFigure = label("—", if (compactLayout) 32f else 44f, NAVY, true)
         c.addView(quotaFigure)
         quotaNote = label("", 13f, MUTED)
         c.addView(quotaNote)
@@ -250,19 +259,25 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         c.addView(View(this).apply { setBackgroundColor(DIVIDER) },
             LinearLayout.LayoutParams(-1, dp(1)))
         space(c, 15)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = LinearLayout(this).apply {
+            orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         left.addView(label("TABLETTE AUJOURD'HUI", 10f, MUTED, true))
         space(left, 5)
         tabletFigure = label("—", 18f, NAVY, true)
         left.addView(tabletFigure)
-        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+        if (compactLayout) row.addView(left, full(-2))
+        else row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         right.addView(label("DERNIÈRE SYNCHRO", 10f, MUTED, true))
         space(right, 5)
         syncFigure = label("—", 16f, NAVY, true)
         right.addView(syncFigure)
-        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+        if (compactLayout) {
+            space(row, 8)
+            row.addView(right, full(-2))
+        } else row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
         c.addView(row)
         c.addView(Button(this).apply {
             text = getString(R.string.child_ask_time)
@@ -307,12 +322,12 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         for (row in view.rows) {
             space(groupQuotaPanel, 12)
             val line = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+                orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                gravity = if (compactLayout) Gravity.START else Gravity.CENTER_VERTICAL
             }
             line.addView(label("", 15f, NAVY, true).apply {
                 text = groupLabel(row.name, row.builtin)
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            }, if (compactLayout) full(-2) else LinearLayout.LayoutParams(0, -2, 1f))
             val remaining = row.remainingSeconds
             val figure = when (remaining) {
                 null -> "—"
@@ -325,9 +340,9 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
                 else -> TEAL
             }, true).apply {
                 text = figure
-                gravity = Gravity.END
-                setPadding(dp(10), 0, 0, 0)
-            }, LinearLayout.LayoutParams(-2, -2))
+                gravity = if (compactLayout) Gravity.START else Gravity.END
+                if (!compactLayout) setPadding(dp(10), 0, 0, 0)
+            }, if (compactLayout) full(-2) else LinearLayout.LayoutParams(-2, -2))
             groupQuotaPanel.addView(line, full(-2))
             space(groupQuotaPanel, 4)
             groupQuotaPanel.addView(label("", 12f, MUTED).apply {
@@ -530,15 +545,17 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     private fun healthRow(parent: LinearLayout, name: String): TextView {
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             setPadding(0, dp(6), 0, dp(6))
         }
-        line.addView(label(name, 14f, TEXT), LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(label(name, 14f, TEXT), if (compactLayout) full(-2)
+            else LinearLayout.LayoutParams(0, -2, 1f))
         val status = label("…", 12f, MUTED, true).apply {
-            gravity = Gravity.END
-            maxLines = 2
+            gravity = if (compactLayout) Gravity.START else Gravity.END
+            if (!compactLayout) maxLines = 2
         }
-        line.addView(status, LinearLayout.LayoutParams(dp(174), -2))
+        line.addView(status, if (compactLayout) full(-2)
+            else LinearLayout.LayoutParams(dp(174), -2))
         parent.addView(line)
         return status
     }
@@ -546,6 +563,10 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     private fun loc(message: String): String = ScreenGuardI18n.text(this, message)
 
     private fun openLanguageSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            inform("Sur Android 12, ScreenGuard utilise la langue du système.")
+            return
+        }
         runCatching {
             startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
@@ -621,11 +642,14 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         setupPanel.addView(trackingAction, full(48))
         space(setupPanel, 8)
         notificationAction = action("Autoriser les notifications", false) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED) {
+            if (AndroidCompat.notificationsEnabled(this)) {
+                inform("✓ Notifications autorisées")
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
             } else {
-                inform("✓ Notifications autorisées")
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
         }
         setupPanel.addView(notificationAction, full(48))
@@ -936,7 +960,9 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             else -> R.string.quota_dashboard_global_title
         })
         quotaFigure.textSize = if (global.kind == QuotaDashboard.GlobalKind.UNLIMITED ||
-            global.kind == QuotaDashboard.GlobalKind.BLOCKED) 30f else 44f
+            global.kind == QuotaDashboard.GlobalKind.BLOCKED) {
+            if (compactLayout) 24f else 30f
+        } else if (compactLayout) 32f else 44f
         quotaFigure.text = when (global.kind) {
             QuotaDashboard.GlobalKind.UNLIMITED -> getString(R.string.quota_dashboard_unlimited)
             QuotaDashboard.GlobalKind.BLOCKED -> getString(R.string.quota_dashboard_blocked)
@@ -1025,8 +1051,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             "3 · Démarrer / reprendre le suivi")
         restrictAction.text = loc(if (restrictOn && guardOk) "✓ Restrictions activées" else
             "4 · Activer les restrictions")
-        notificationAction.text = if (checkSelfPermission(
-                Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+        notificationAction.text = if (AndroidCompat.notificationsEnabled(this))
             loc("✓ Notifications autorisées") else loc("Autoriser les notifications")
         sensitiveAction.text = loc(when {
             adminMissing -> "⚠ Réactiver administrateur Android"
@@ -1152,8 +1177,8 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
                     Intent(this, TrackingService::class.java)
                         .setAction(TrackingService.ACTION_START)
                 )
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
                 }
                 inform("Suivi demandé, synchronisation automatique activée.")
@@ -1380,8 +1405,9 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
 
     private fun card(color: Int): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(20), dp(20), dp(20))
-        background = rounded(color, 20)
+        val padding = dp(if (compactLayout) 10 else 20)
+        setPadding(padding, padding, padding, padding)
+        background = rounded(color, if (compactLayout) 14 else 20)
         elevation = dp(2).toFloat()
     }
 
@@ -1400,6 +1426,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         return label(name, 14f, foreground, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(9), dp(10), dp(9))
+            if (compactLayout) minHeight = dp(48)
             isClickable = true
             isFocusable = true
             background = RippleDrawable(
@@ -1446,7 +1473,8 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     }
     private fun full(height: Int) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        if (height == -2) ViewGroup.LayoutParams.WRAP_CONTENT else dp(height)
+        if (height == -2 || (compactLayout && height in setOf(46, 48, 50, 52, 54)))
+            ViewGroup.LayoutParams.WRAP_CONTENT else dp(height)
     )
     private fun space(parent: LinearLayout, height: Int) {
         parent.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
