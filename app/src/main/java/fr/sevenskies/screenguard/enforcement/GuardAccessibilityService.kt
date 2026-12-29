@@ -33,6 +33,7 @@ import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
 import fr.sevenskies.screenguard.storage.AgentStore
 import fr.sevenskies.screenguard.storage.AppPolicyStore
 import fr.sevenskies.screenguard.usage.AppUsageLedger
+import fr.sevenskies.screenguard.usage.AppCollectionPolicy
 import fr.sevenskies.screenguard.storage.TrackingStatus
 import fr.sevenskies.screenguard.security.ParentPin
 import fr.sevenskies.screenguard.tracking.AgentDiagnostics
@@ -62,6 +63,7 @@ class GuardAccessibilityService : AccessibilityService() {
     private var appBlockPackage: String? = null
     private var lastDiagnostic: String? = null
     private var lastFallbackElapsed = 0L
+    private var lastAppFallbackElapsed = 0L
     private var overlayKind: String? = null
     private var overlayAppReason: String? = null
     private var overlayAppId: String? = null
@@ -160,6 +162,14 @@ class GuardAccessibilityService : AccessibilityService() {
         if (!::state.isInitialized) return
         val now = System.currentTimeMillis()
         val rootPkg = rootInActiveWindow?.packageName?.toString()
+        // Only a live, unlocked, unobstructed accessibility root can seed the
+        // next application interval. A keyboard or our own overlay is not evidence.
+        if (state.trackingEnabled && power.isInteractive && !keyguard.isKeyguardLocked &&
+            overlayKind == null && !rootPkg.isNullOrBlank() && !isKeyboardPackage(rootPkg)) {
+            AppUsageLedger.observeForeground(rootPkg, now)
+        } else {
+            AppUsageLedger.observeForeground(null)
+        }
         // An Accessibility overlay may become the active root while the PIN
         // keyboard is displayed. Keep the parent prompt in front until
         // approval or the Home action, rather than clearing it every
@@ -202,38 +212,46 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         if (overlayKind == "settings") hideOverlay()
-        var age = now - state.lastCollectionMillis
-        // The accessibility service remains active on some Samsung devices
-        // when the tracking foreground service is stopped. Use one shared
-        // ledger lock and checkpoint: a fallback collection is NOT a second
-        // independent counter and therefore does not double-report usage.
+        // Independent fallback checks: a fresh screen counter does not imply
+        // a fresh application counter. Both reuse their one process-wide ledger
+        // locks and persisted checkpoints; no second counter or duplicate upload.
         val nearPassExpiry = state.passRemainingSeconds() in 1L..15L
-        val fallbackNeeded = !state.serviceRunning || age > 25_000L || nearPassExpiry
-        if (state.restrictionsEnabled && state.trackingEnabled &&
-            ledger.hasPermission() && power.isInteractive && !keyguard.isKeyguardLocked &&
-            fallbackNeeded && SystemClock.elapsedRealtime() - lastFallbackElapsed >=
+        val screenFallback = AppCollectionPolicy.fallbackNeeded(
+            state.serviceRunning, now, state.lastCollectionMillis) || nearPassExpiry
+        val appFallback = AppCollectionPolicy.fallbackNeeded(
+            state.serviceRunning, now, appLedger.lastCheckpointMillis())
+        val elapsed = SystemClock.elapsedRealtime()
+        if (state.trackingEnabled && ledger.hasPermission() &&
+            power.isInteractive && !keyguard.isKeyguardLocked) {
+            if (screenFallback && elapsed - lastFallbackElapsed >=
                 (if (nearPassExpiry) 1_000L else 10_000L)) {
-            lastFallbackElapsed = SystemClock.elapsedRealtime()
-            val recovered = runCatching { ledger.collect() }.getOrDefault(false)
-            if (recovered) {
-                state.lastCollectionMillis = System.currentTimeMillis()
-                state.lastFallbackCollectionMillis = state.lastCollectionMillis
-                age = 0L
+                lastFallbackElapsed = elapsed
+                val recovered = runCatching { ledger.collect() }.getOrDefault(false)
+                if (recovered) {
+                    state.lastCollectionMillis = System.currentTimeMillis()
+                    state.lastFallbackCollectionMillis = state.lastCollectionMillis
+                }
+            }
+            if (appFallback && elapsed - lastAppFallbackElapsed >= 10_000L) {
+                lastAppFallbackElapsed = elapsed
+                runCatching {
+                    appLedger.collect(appPolicies.config() ?: AppGroupPolicy.Config(
+                        emptyList(), null, emptySet()))
+                }.onFailure { Log.w("ScreenGuardApps", "Fallback app sample unavailable", it) }
             }
         }
-        // A known global lock must not disappear merely because a fresh
-        // usage collection failed after wake. Never infer a new lock from
-        // unknown quota data; the date/pass/schedule policy remains authoritative.
+        // Known global/group locks must not disappear merely because collection
+        // failed. Do not invent elapsed time or a restriction from unknown usage.
+        val decisionAt = System.currentTimeMillis()
         val mode = state.policyAt(ledger.todaySeconds()).mode
-        val usageFresh = state.lastCollectionMillis != 0L && age <= 120_000L
+        val usageFresh = AppCollectionPolicy.fresh(decisionAt, state.lastCollectionMillis)
+        val appFresh = AppCollectionPolicy.fresh(decisionAt, appLedger.lastCheckpointMillis())
         val reason = when {
             !state.restrictionsEnabled -> "Restrictions non activées"
             !state.trackingEnabled -> "Suivi désactivé"
             !ledger.hasPermission() -> "Statistiques d'utilisation non autorisées"
             !power.isInteractive -> "Écran éteint"
             keyguard.isKeyguardLocked -> "Tablette verrouillée"
-            !ForegroundBlockPolicy.collectionAllowsEvaluation(usageFresh, mode) ->
-                "Compteur indisponible, vérifier le suivi Android"
             else -> null
         }
         ProtectionHealthReporter.check(this, state, ledger.hasPermission())
@@ -255,9 +273,12 @@ class GuardAccessibilityService : AccessibilityService() {
             hideOverlay()
             return
         }
-        val locallyTestLocked = System.currentTimeMillis() < state.testLockUntilMillis
+        val locallyTestLocked = usageFresh && decisionAt < state.testLockUntilMillis
         val essential = isEssentialPackage(pkg)
-        val appPolicy = if (!essential && state.restrictionsEnabled && usageFresh) {
+        // The recorded same-day totals are a lower bound when stale. Explicit
+        // denials/approvals and an already exhausted group remain enforceable.
+        // Missing minutes are never fabricated to infer a new timed restriction.
+        val appPolicy = if (!essential && state.restrictionsEnabled) {
             val config = appPolicies.config()
             if (config != null) {
                 val app = appLedger.info(pkg)
@@ -294,6 +315,9 @@ class GuardAccessibilityService : AccessibilityService() {
             mode == EnforcementPolicy.Mode.LOCK -> "Quota épuisé : blocage demandé pour $pkg"
             blockApp -> "Limite applicative : blocage demandé pour $pkg"
             appGrace -> "Limite applicative : fermeture dans 10 secondes pour $pkg"
+            !ForegroundBlockPolicy.collectionAllowsEvaluation(usageFresh, mode) ->
+                "Compteur écran indisponible, vérifier le suivi Android"
+            !appFresh -> "Compteur applications indisponible, vérifier le suivi Android"
             else -> "Quota autorisé pour $pkg"
         }
         publishDiagnostic(diagnosis, pkg)
@@ -649,9 +673,13 @@ class GuardAccessibilityService : AccessibilityService() {
         if (wasUsageBlock) OverlayUsageGate.end(this)
     }
 
-    override fun onInterrupt() { hideOverlay() }
+    override fun onInterrupt() {
+        AppUsageLedger.observeForeground(null)
+        hideOverlay()
+    }
 
     override fun onDestroy() {
+        AppUsageLedger.observeForeground(null)
         AgentDiagnostics(this).record(AgentDiagnostics.Event.ACCESSIBILITY_STOPPED)
         if (::state.isInitialized) {
             state.accessibilityServiceConnected = false

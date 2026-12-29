@@ -69,6 +69,7 @@ class TrackingService : Service(), ScreenGuardClient.Events {
                             state.lastCollectionMillis = System.currentTimeMillis()
                         }
                     }.onFailure { state.message = "Reprise écran : collecte indisponible" }
+                    sampleApps()
                     updateWarnings()
                     client?.refreshConnection()
                 }
@@ -109,18 +110,22 @@ class TrackingService : Service(), ScreenGuardClient.Events {
                 state.message = "Collecte locale indisponible : " + t.javaClass.simpleName
             }
             if (running && ledger.hasPermission()) {
-                runCatching {
-                    appLedger.collect(appPolicies.config() ?: AppGroupPolicy.Config(
-                        emptyList(), null, emptySet()))
-                }.onFailure {
-                    Log.w("ScreenGuardApps", "App usage sample unavailable", it)
-                }
+                sampleApps()
                 if (appPolicies.pendingRequests().isNotEmpty()) client?.refreshConnection()
             }
             if (running) {
                 ProtectionHealthReporter.check(this@TrackingService, state, ledger.hasPermission())
                 handler.postDelayed(this, SAMPLE_INTERVAL_MILLIS)
             }
+        }
+    }
+
+    private fun sampleApps() {
+        if (!running || !state.trackingEnabled || !ledger.hasPermission()) return
+        runCatching {
+            appLedger.collect(appPolicies.config() ?: AppGroupPolicy.Config(emptyList(), null, emptySet()))
+        }.onFailure {
+            Log.w("ScreenGuardApps", "App usage sample unavailable", it)
         }
     }
 
@@ -179,11 +184,10 @@ class TrackingService : Service(), ScreenGuardClient.Events {
                 if (ledger.collect()) {
                     state.lastCollectionMillis = System.currentTimeMillis()
                 }
-                appLedger.collect(appPolicies.config() ?: AppGroupPolicy.Config(
-                    emptyList(), null, emptySet()))
             }.onFailure {
                 state.message = "Statistiques indisponibles : " + it.javaClass.simpleName
             }
+            sampleApps()
             client = ScreenGuardClient(
                 store, this, { ledger.usageSnapshot() },
                 { appLedger.snapshot() },
@@ -231,12 +235,13 @@ class TrackingService : Service(), ScreenGuardClient.Events {
         val summaries = listOf(
             runCatching { appLedger.diagnosticSummary() }
                 .getOrDefault("apps_scan=diagnostic_unavailable"),
+            runCatching { appLedger.diagnosticCounters() }
+                .getOrDefault("usage_counters=diagnostic_unavailable"),
             DnsVpnService.diagnosticSummary(this),
             diagnostics.appSyncSummary()
         )
-        // One health line + three aggregate summaries + 46 fixed-vocabulary
-        // events: always <= 50 lines for ScreenGuard fetch_logs.
-        return events.take(1) + summaries + events.drop(1).takeLast(46)
+        // One health line + four aggregate summaries + 45 fixed-vocabulary events.
+        return events.take(1) + summaries + events.drop(1).takeLast(45)
     }
 
     override fun appUsageSyncQueued(apps: Int, groups: Int) {

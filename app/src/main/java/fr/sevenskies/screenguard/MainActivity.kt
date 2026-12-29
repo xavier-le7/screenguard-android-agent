@@ -157,7 +157,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         space(column, 10)
         buildDiagnostics(column)
         space(column, 18)
-        column.addView(label("ScreenGuard " + BuildConfig.VERSION_NAME,
+        column.addView(label("ScreenGuard " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")",
             12f, MUTED).apply { gravity = Gravity.CENTER })
 
         setupExpanded = store.loadToken() == null || !ledger.hasPermission() ||
