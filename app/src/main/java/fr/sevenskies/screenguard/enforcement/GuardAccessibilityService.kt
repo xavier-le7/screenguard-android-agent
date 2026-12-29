@@ -2,8 +2,10 @@ package fr.sevenskies.screenguard.enforcement
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
@@ -67,6 +69,13 @@ class GuardAccessibilityService : AccessibilityService() {
     private var settingsActivity: String? = null
     private var lastSettingsEventElapsed = 0L
     private lateinit var parentPin: ParentPin
+    private var wakeReceiverRegistered = false
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_USER_PRESENT ||
+                intent?.action == Intent.ACTION_SCREEN_ON) reevaluate()
+        }
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -101,6 +110,18 @@ class GuardAccessibilityService : AccessibilityService() {
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             notificationTimeout = 100
         }
+        // React immediately to wake/unlock, with the existing poll as fallback.
+        if (!wakeReceiverRegistered) {
+            wakeReceiverRegistered = runCatching {
+                registerReceiver(wakeReceiver, IntentFilter().apply {
+                    addAction(Intent.ACTION_USER_PRESENT)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                }, Context.RECEIVER_NOT_EXPORTED)
+                true
+            }.onFailure { Log.w("ScreenGuardGuard", "Wake receiver unavailable; using poll", it) }
+                .getOrDefault(false)
+        }
+        handler.removeCallbacks(poll)
         handler.post(poll)
     }
 
@@ -200,13 +221,18 @@ class GuardAccessibilityService : AccessibilityService() {
                 age = 0L
             }
         }
+        // A known global lock must not disappear merely because a fresh
+        // usage collection failed after wake. Never infer a new lock from
+        // unknown quota data; the date/pass/schedule policy remains authoritative.
+        val mode = state.policyAt(ledger.todaySeconds()).mode
+        val usageFresh = state.lastCollectionMillis != 0L && age <= 120_000L
         val reason = when {
             !state.restrictionsEnabled -> "Restrictions non activées"
             !state.trackingEnabled -> "Suivi désactivé"
             !ledger.hasPermission() -> "Statistiques d'utilisation non autorisées"
             !power.isInteractive -> "Écran éteint"
             keyguard.isKeyguardLocked -> "Tablette verrouillée"
-            state.lastCollectionMillis == 0L || age > 120_000L ->
+            !ForegroundBlockPolicy.collectionAllowsEvaluation(usageFresh, mode) ->
                 "Compteur indisponible, vérifier le suivi Android"
             else -> null
         }
@@ -229,10 +255,9 @@ class GuardAccessibilityService : AccessibilityService() {
             hideOverlay()
             return
         }
-        val mode = state.policyAt(ledger.todaySeconds()).mode
         val locallyTestLocked = System.currentTimeMillis() < state.testLockUntilMillis
         val essential = isEssentialPackage(pkg)
-        val appPolicy = if (!essential && state.restrictionsEnabled) {
+        val appPolicy = if (!essential && state.restrictionsEnabled && usageFresh) {
             val config = appPolicies.config()
             if (config != null) {
                 val app = appLedger.info(pkg)
@@ -261,8 +286,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val appGrace = appPolicy?.reason == "group_limit" &&
             (now - appBlockStartedAt < 10_000L)
         val blockApp = appDenied && !appGrace
-        val block = !essential &&
-            (mode == EnforcementPolicy.Mode.LOCK || locallyTestLocked || blockApp)
+        val block = ForegroundBlockPolicy.shouldBlock(essential, mode, locallyTestLocked, blockApp)
         val diagnosis = when {
             isEssentialPackage(pkg) -> "Application protégée : $pkg"
             locallyTestLocked -> if (block) "TEST : blocage demandé pour $pkg"
@@ -634,6 +658,10 @@ class GuardAccessibilityService : AccessibilityService() {
             state.lastGuardReason = "Service d'accessibilité arrêté"
         }
         handler.removeCallbacks(poll)
+        if (wakeReceiverRegistered) {
+            unregisterReceiver(wakeReceiver)
+            wakeReceiverRegistered = false
+        }
         hideOverlay()
         super.onDestroy()
     }

@@ -1,0 +1,51 @@
+name: Publish stable Android 0.10.24 to GHCR
+
+# Repackage the exact public signed APK; do NOT re-sign, rebuild or
+# publish a different APK under the same official version.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-ghcr-stable-01024.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    if: github.repository == 'xavier-le7/screenguard-android-agent' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout packaging Dockerfile only
+        uses: actions/checkout@v4
+      - name: Download published signed stable APK and verify checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh release download v0.10.24 --pattern '*.apk*' --dir release
+          cd release
+          sha256sum --check screenguard-android-agent-v0.10.24.apk.sha256
+          cp screenguard-android-agent-v0.10.24.apk app.apk
+          echo "Verified release APK SHA256: $(sha256sum app.apk | cut -d' ' -f1)"
+      - name: Authenticate to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish APK as a non-runnable OCI distribution package
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE=ghcr.io/xavier-le7/screenguard-android-agent-apk:v0.10.24
+          docker build --pull --file packaging/apk.Dockerfile --tag "$IMAGE" release
+          docker push "$IMAGE"
+          docker manifest inspect "$IMAGE" >/dev/null
+          echo "Published stable GHCR image from the exact signed public GitHub Release APK."
