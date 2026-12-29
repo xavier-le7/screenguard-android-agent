@@ -82,11 +82,9 @@ jobs:
         run: |
           set -euo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
-          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           "$SDKMANAGER" --install "platform-tools" "emulator" "system-images;android-$API;google_apis;x86_64"
-          echo no | "$AVDMANAGER" create avd --force --name sg-smoke --package "system-images;android-$API;google_apis;x86_64"
       - name: Install, start and inspect dashboard
         shell: bash
         env:
@@ -99,10 +97,24 @@ jobs:
           test -x "$ANDROID_HOME/platform-tools/adb"
           command -v adb
           mkdir -p smoke
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/sg-avd"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/sg-android-user"
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
+          AVDMANAGER="$(dirname "$SDKMANAGER")/avdmanager"
+          echo no | "$AVDMANAGER" create avd --force --name sg-smoke --package "system-images;android-$API;google_apis;x86_64" --path "$ANDROID_AVD_HOME/sg-smoke.avd"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee smoke/avds.txt
+          grep -Fx sg-smoke smoke/avds.txt
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd sg-smoke -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -no-boot-anim > smoke/emulator.log 2>&1 &
           EMULATOR_PID=$!
-          trap 'adb emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
-          timeout 240 adb wait-for-device
+          trap 'cat smoke/emulator.log || true; adb emu kill || true; kill "$EMULATOR_PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 90); do
+            if adb devices | grep -Eq "^emulator-[0-9]+[[:space:]]+device$"; then break; fi
+            kill -0 "$EMULATOR_PID" || exit 1
+            sleep 2
+          done
+          timeout 20 adb wait-for-device
           for i in $(seq 1 120); do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == "1" ]]; then break; fi
             sleep 2
