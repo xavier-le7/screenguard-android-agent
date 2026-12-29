@@ -38,6 +38,7 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
+import fr.sevenskies.screenguard.i18n.BuiltinGroupLabel
 import fr.sevenskies.screenguard.enforcement.EnforcementPolicy
 import fr.sevenskies.screenguard.enforcement.QuotaDashboard
 import fr.sevenskies.screenguard.storage.AppPolicyStore
@@ -278,7 +279,6 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         root.addView(c, full(-2))
     }
 
-    /** Time requests never grant time locally. Only an authenticated server reply can do so. */
     /** Read-only group meters. Rebuild only when a displayed value changes. */
     private fun renderGroupQuotas(view: GroupQuotaView) {
         if (lastGroupQuotaView == view) return
@@ -311,7 +311,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
                 gravity = Gravity.CENTER_VERTICAL
             }
             line.addView(label("", 15f, NAVY, true).apply {
-                text = row.name.ifBlank { getString(R.string.quota_dashboard_group) }
+                text = groupLabel(row.name, row.builtin)
             }, LinearLayout.LayoutParams(0, -2, 1f))
             val remaining = row.remainingSeconds
             val figure = when (remaining) {
@@ -358,6 +358,17 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         if (value in 1L..59L) getString(R.string.quota_dashboard_under_minute)
         else minutes(value / 60L)
 
+    private fun groupLabel(name: String, builtin: String?): String =
+        when (BuiltinGroupLabel.key(builtin, name)) {
+            BuiltinGroupLabel.Key.GAMES -> getString(R.string.app_group_games)
+            BuiltinGroupLabel.Key.BROWSERS -> getString(R.string.app_group_browsers)
+            BuiltinGroupLabel.Key.TOOLS -> getString(R.string.app_group_tools)
+            BuiltinGroupLabel.Key.SYSTEM -> getString(R.string.app_group_system)
+            BuiltinGroupLabel.Key.BLOCKED -> getString(R.string.quota_dashboard_blocked)
+            null -> name.ifBlank { getString(R.string.quota_dashboard_group) }
+        }
+
+    /** Time requests never grant time locally. Only an authenticated server reply can do so. */
     private fun chooseTimeRequest(preselectedGroup: String? = null) {
         val request = state.currentTimeRequest()
         if (request?.status == "pending") {
@@ -375,7 +386,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val groups = policies.config()?.groups.orEmpty().filter {
             it.builtin != "blocked" && (it.dailyLimits[weekday] ?: 0) > 0
         }
-        val names = listOf(getString(R.string.local_history_total)) + groups.map { it.name }
+        val names = listOf(getString(R.string.local_history_total)) + groups.map { groupLabel(it.name, it.builtin) }
         val ids = listOf<String?>(null) + groups.map { it.id }
         fun amount(group: String?) {
             val minutes = listOf(15, 30, 45, 60)
@@ -453,7 +464,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val choices = mutableListOf(getString(R.string.local_history_total))
         val records = mutableListOf(ledger.usageSnapshot())
         groups.forEach { group ->
-            choices.add(getString(R.string.local_history_group, group.name))
+            choices.add(getString(R.string.local_history_group, groupLabel(group.name, group.builtin)))
             records.add(snapshot.groups.filter { it.groupId == group.id }
                 .associate { it.date to it.seconds })
         }
