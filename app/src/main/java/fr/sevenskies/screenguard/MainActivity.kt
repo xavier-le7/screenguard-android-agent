@@ -1,5 +1,7 @@
 package fr.sevenskies.screenguard
 
+import fr.sevenskies.screenguard.compat.AndroidCompat
+import fr.sevenskies.screenguard.compat.CompactLayout
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
@@ -34,10 +36,14 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
+import fr.sevenskies.screenguard.i18n.BuiltinGroupLabel
 import fr.sevenskies.screenguard.enforcement.EnforcementPolicy
+import fr.sevenskies.screenguard.enforcement.QuotaDashboard
+import fr.sevenskies.screenguard.storage.AppPolicyStore
 import fr.sevenskies.screenguard.enforcement.SensitiveSettingsPolicy
 import fr.sevenskies.screenguard.enforcement.GuardAccessibilityService
 import fr.sevenskies.screenguard.network.ScreenGuardClient
@@ -49,6 +55,9 @@ import fr.sevenskies.screenguard.storage.TrackingStatus
 import fr.sevenskies.screenguard.tracking.TrackingService
 import fr.sevenskies.screenguard.usage.UsageLedger
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 
 /** Parent dashboard; the ScreenGuard protocol and counters are untouched. */
 class MainActivity : Activity(), ScreenGuardClient.Events {
@@ -56,13 +65,22 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     private lateinit var pairingClient: ScreenGuardClient
     private lateinit var state: TrackingStatus
     private lateinit var ledger: UsageLedger
+    private lateinit var appLedger: AppUsageLedger
+    private lateinit var appPolicies: AppPolicyStore
     private lateinit var parentPin: ParentPin
 
     private lateinit var statusTitle: TextView
     private lateinit var statusDescription: TextView
     private lateinit var connectionChip: TextView
     private lateinit var protectionChip: TextView
+    private lateinit var quotaTitle: TextView
     private lateinit var quotaFigure: TextView
+    private lateinit var groupQuotaPanel: LinearLayout
+    private var lastGroupQuotaView: GroupQuotaView? = null
+
+    private data class GroupQuotaView(
+        val rows: List<QuotaDashboard.GroupRow>, val pass: Boolean, val globallyLocked: Boolean
+    )
     private lateinit var quotaNote: TextView
     private lateinit var tabletFigure: TextView
     private lateinit var syncFigure: TextView
@@ -111,6 +129,8 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         store = AgentStore(this)
         state = TrackingStatus(this)
         ledger = UsageLedger(this)
+        appLedger = AppUsageLedger(this)
+        appPolicies = AppPolicyStore(this)
         parentPin = ParentPin(this)
         pairingClient = ScreenGuardClient(store, this)
         window.statusBarColor = NAVY
@@ -124,10 +144,11 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val frame = FrameLayout(this)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(22), dp(18), dp(36))
+            if (compactLayout) setPadding(dp(8), dp(10), dp(8), dp(16))
+            else setPadding(dp(18), dp(22), dp(18), dp(36))
         }
         frame.addView(column, FrameLayout.LayoutParams(
-            if (resources.configuration.smallestScreenWidthDp >= 600) dp(620)
+            if (!compactLayout && resources.configuration.smallestScreenWidthDp >= 600) dp(620)
             else ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -157,7 +178,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         space(column, 10)
         buildDiagnostics(column)
         space(column, 18)
-        column.addView(label("ScreenGuard " + BuildConfig.VERSION_NAME,
+        column.addView(label("ScreenGuard " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")",
             12f, MUTED).apply { gravity = Gravity.CENTER })
 
         setupExpanded = store.loadToken() == null || !ledger.hasPermission() ||
@@ -166,6 +187,9 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         updateDashboard()
         showParentNotificationIfPresent(intent)
     }
+
+    private val compactLayout: Boolean
+        get() = resources.configuration.let { CompactLayout.isCompact(it.screenWidthDp, it.screenHeightDp) }
 
     private fun buildHeader(root: LinearLayout) {
         val header = LinearLayout(this).apply {
@@ -177,18 +201,19 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             scaleType = ImageView.ScaleType.FIT_CENTER
             background = rounded(NAVY, 15)
             contentDescription = "ScreenGuard"
-        }, LinearLayout.LayoutParams(dp(50), dp(50)))
+        }, LinearLayout.LayoutParams(dp(if (compactLayout) 38 else 50), dp(if (compactLayout) 38 else 50)))
         val names = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), 0, 0, 0)
+            setPadding(dp(if (compactLayout) 8 else 13), 0, 0, 0)
         }
-        names.addView(label("ScreenGuard", 24f, NAVY, true))
+        names.addView(label("ScreenGuard", if (compactLayout) 20f else 24f, NAVY, true))
         names.addView(label(
             if (store.child.isBlank()) Build.MODEL
             else "Tablette de ${store.child}  ·  ${Build.MODEL}",
             12f, MUTED
         ))
-        header.addView(names)
+        if (compactLayout) header.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        else header.addView(names)
         root.addView(header)
     }
 
@@ -196,18 +221,20 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val c = card(NAVY)
         c.addView(label("ÉTAT DE LA PROTECTION", 11f, Color.rgb(166, 219, 215), true))
         space(c, 10)
-        statusTitle = label("Analyse…", 25f, Color.WHITE, true)
+        statusTitle = label("Analyse…", if (compactLayout) 21f else 25f, Color.WHITE, true)
         statusDescription = label("", 14f, Color.rgb(214, 228, 239))
         c.addView(statusTitle)
         space(c, 5)
         c.addView(statusDescription)
         space(c, 15)
-        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val chips = LinearLayout(this).apply {
+            orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        }
         connectionChip = label("", 11f, Color.WHITE, true)
         protectionChip = label("", 11f, Color.WHITE, true)
-        chips.addView(connectionChip)
+        chips.addView(connectionChip, LinearLayout.LayoutParams(-2, -2))
         chips.addView(protectionChip, LinearLayout.LayoutParams(-2, -2).apply {
-            marginStart = dp(8)
+            if (compactLayout) topMargin = dp(5) else marginStart = dp(8)
         })
         c.addView(chips)
         root.addView(c, full(-2))
@@ -215,35 +242,232 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
 
     private fun buildQuota(root: LinearLayout) {
         val c = card(Color.WHITE)
-        c.addView(label("QUOTA PARTAGÉ RESTANT", 12f, MUTED, true))
+        quotaTitle = label("", 12f, MUTED, true)
+        quotaTitle.setText(R.string.quota_dashboard_global_title)
+        c.addView(quotaTitle)
         space(c, 4)
-        quotaFigure = label("—", 44f, NAVY, true)
+        quotaFigure = label("—", if (compactLayout) 32f else 44f, NAVY, true)
         c.addView(quotaFigure)
-        quotaNote = label("Même quota sur PC et tablette", 13f, MUTED)
+        quotaNote = label("", 13f, MUTED)
         c.addView(quotaNote)
+        groupQuotaPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        c.addView(groupQuotaPanel, full(-2))
         space(c, 17)
         c.addView(View(this).apply { setBackgroundColor(DIVIDER) },
             LinearLayout.LayoutParams(-1, dp(1)))
         space(c, 15)
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val row = LinearLayout(this).apply {
+            orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        }
         val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         left.addView(label("TABLETTE AUJOURD'HUI", 10f, MUTED, true))
         space(left, 5)
         tabletFigure = label("—", 18f, NAVY, true)
         left.addView(tabletFigure)
-        row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+        if (compactLayout) row.addView(left, full(-2))
+        else row.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
         val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         right.addView(label("DERNIÈRE SYNCHRO", 10f, MUTED, true))
         space(right, 5)
         syncFigure = label("—", 16f, NAVY, true)
         right.addView(syncFigure)
-        row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
+        if (compactLayout) {
+            space(row, 8)
+            row.addView(right, full(-2))
+        } else row.addView(right, LinearLayout.LayoutParams(0, -2, 1f))
         c.addView(row)
+        c.addView(Button(this).apply {
+            text = getString(R.string.child_ask_time)
+            setOnClickListener { chooseTimeRequest() }
+        }, full(-2))
+        c.addView(Button(this).apply {
+            text = getString(R.string.child_closed_apps)
+            setOnClickListener { showClosedApps() }
+        }, full(-2))
         c.addView(Button(this).apply {
             text = getString(R.string.local_history_title)
             setOnClickListener { showLocalHistory() }
         }, full(-2))
         root.addView(c, full(-2))
+    }
+
+    /** Read-only group meters. Rebuild only when a displayed value changes. */
+    private fun renderGroupQuotas(view: GroupQuotaView) {
+        if (lastGroupQuotaView == view) return
+        lastGroupQuotaView = view
+        groupQuotaPanel.removeAllViews()
+        groupQuotaPanel.visibility = if (view.rows.isEmpty()) View.GONE else View.VISIBLE
+        if (view.rows.isEmpty()) return
+        space(groupQuotaPanel, 16)
+        groupQuotaPanel.addView(View(this).apply { setBackgroundColor(DIVIDER) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+        space(groupQuotaPanel, 12)
+        groupQuotaPanel.addView(label("", 12f, MUTED, true).apply {
+            setText(R.string.quota_dashboard_groups_title)
+        })
+        space(groupQuotaPanel, 4)
+        groupQuotaPanel.addView(label("", 12f, MUTED).apply {
+            setText(R.string.quota_dashboard_shared)
+        })
+        if (view.pass || view.globallyLocked) {
+            space(groupQuotaPanel, 4)
+            groupQuotaPanel.addView(label("", 12f, AMBER).apply {
+                setText(if (view.pass) R.string.quota_dashboard_paused
+                    else R.string.quota_dashboard_global_blocked)
+            })
+        }
+        for (row in view.rows) {
+            space(groupQuotaPanel, 12)
+            val line = LinearLayout(this).apply {
+                orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                gravity = if (compactLayout) Gravity.START else Gravity.CENTER_VERTICAL
+            }
+            line.addView(label("", 15f, NAVY, true).apply {
+                text = groupLabel(row.name, row.builtin)
+            }, if (compactLayout) full(-2) else LinearLayout.LayoutParams(0, -2, 1f))
+            val remaining = row.remainingSeconds
+            val figure = when (remaining) {
+                null -> "—"
+                0L -> getString(R.string.quota_dashboard_spent)
+                else -> remainingDuration(remaining)
+            }
+            line.addView(label("", 16f, when {
+                row.quality != QuotaDashboard.Quality.CURRENT -> MUTED
+                remaining == 0L -> RED
+                else -> TEAL
+            }, true).apply {
+                text = figure
+                gravity = if (compactLayout) Gravity.START else Gravity.END
+                if (!compactLayout) setPadding(dp(10), 0, 0, 0)
+            }, if (compactLayout) full(-2) else LinearLayout.LayoutParams(-2, -2))
+            groupQuotaPanel.addView(line, full(-2))
+            space(groupQuotaPanel, 4)
+            groupQuotaPanel.addView(label("", 12f, MUTED).apply {
+                text = getString(R.string.quota_dashboard_budget, minutes(row.budgetSeconds / 60L))
+            })
+            if (remaining != null && row.budgetSeconds > 0) {
+                space(groupQuotaPanel, 4)
+                groupQuotaPanel.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000
+                    progress = ((row.budgetSeconds - remaining).coerceIn(0L, row.budgetSeconds) *
+                        max / row.budgetSeconds).toInt()
+                    progressTintList = ColorStateList.valueOf(if (remaining == 0L) RED else TEAL)
+                    progressBackgroundTintList = ColorStateList.valueOf(DIVIDER)
+                    contentDescription = getString(R.string.quota_dashboard_budget, minutes(row.budgetSeconds / 60L))
+                }, full(6))
+            }
+            if (row.quality != QuotaDashboard.Quality.CURRENT) {
+                space(groupQuotaPanel, 3)
+                groupQuotaPanel.addView(label("", 12f, AMBER).apply {
+                    setText(if (row.quality == QuotaDashboard.Quality.UNKNOWN)
+                        R.string.quota_dashboard_waiting else R.string.quota_dashboard_estimate)
+                })
+            }
+        }
+    }
+
+    private fun remainingDuration(value: Long): String =
+        if (value in 1L..59L) getString(R.string.quota_dashboard_under_minute)
+        else minutes(value / 60L)
+
+    private fun groupLabel(name: String, builtin: String?): String =
+        when (BuiltinGroupLabel.key(builtin, name)) {
+            BuiltinGroupLabel.Key.GAMES -> getString(R.string.app_group_games)
+            BuiltinGroupLabel.Key.BROWSERS -> getString(R.string.app_group_browsers)
+            BuiltinGroupLabel.Key.TOOLS -> getString(R.string.app_group_tools)
+            BuiltinGroupLabel.Key.SYSTEM -> getString(R.string.app_group_system)
+            BuiltinGroupLabel.Key.BLOCKED -> getString(R.string.quota_dashboard_blocked)
+            null -> name.ifBlank { getString(R.string.quota_dashboard_group) }
+        }
+
+    /** Time requests never grant time locally. Only an authenticated server reply can do so. */
+    private fun chooseTimeRequest(preselectedGroup: String? = null) {
+        val request = state.currentTimeRequest()
+        if (request?.status == "pending") {
+            AlertDialog.Builder(this).setMessage(getString(R.string.child_request_waiting))
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        if (!state.serviceRunning || store.loadToken() == null) {
+            AlertDialog.Builder(this).setMessage(R.string.child_request_offline)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        val policies = fr.sevenskies.screenguard.storage.AppPolicyStore(this)
+        val weekday = java.time.LocalDate.now().dayOfWeek.value - 1
+        val groups = policies.config()?.groups.orEmpty().filter {
+            it.builtin != "blocked" && (it.dailyLimits[weekday] ?: 0) > 0
+        }
+        val names = listOf(getString(R.string.local_history_total)) + groups.map { groupLabel(it.name, it.builtin) }
+        val ids = listOf<String?>(null) + groups.map { it.id }
+        fun amount(group: String?) {
+            val minutes = listOf(15, 30, 45, 60)
+            AlertDialog.Builder(this).setTitle(R.string.child_ask_time)
+                .setItems(minutes.map { "$it min" }.toTypedArray()) { _, index ->
+                    val intent = Intent(this, TrackingService::class.java)
+                        .setAction(TrackingService.ACTION_REQUEST_TIME).putExtra("minutes", minutes[index])
+                    if (group != null) intent.putExtra("group_id", group)
+                    runCatching { startService(intent) }.onSuccess {
+                        android.widget.Toast.makeText(this, R.string.child_request_queued,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }.onFailure {
+                        android.widget.Toast.makeText(this, R.string.child_request_offline,
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
+        }
+        if (preselectedGroup != null && preselectedGroup in ids) amount(preselectedGroup)
+        else AlertDialog.Builder(this).setTitle(R.string.child_ask_time)
+            .setItems(names.toTypedArray()) { _, index -> amount(ids[index]) }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun showClosedApps() {
+        val policies = fr.sevenskies.screenguard.storage.AppPolicyStore(this)
+        val cfg = policies.config()
+        val appLedger = AppUsageLedger(this)
+        val rows = if (cfg == null) emptyList() else policies.closedApps().mapNotNull { item ->
+            val decision = fr.sevenskies.screenguard.enforcement.AppGroupPolicy.decide(
+                cfg, item.app, appLedger.todayGroupSeconds(), policies.elsewhere(),
+                passActive = state.passRemainingSeconds() > 0)
+            if (decision.blocked) item to decision else null
+        }
+        if (rows.isEmpty()) {
+            AlertDialog.Builder(this).setTitle(R.string.child_closed_apps)
+                .setMessage(R.string.child_no_closed_apps)
+                .setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.child_closed_apps)
+            .setItems(rows.map { (item, decision) ->
+                item.app.displayName + " — " + getString(when {
+                    item.app.id in cfg!!.pending -> R.string.child_request_waiting
+                    decision.reason == "group_limit" -> R.string.child_ask_time
+                    else -> R.string.child_ask_app
+                })
+            }.toTypedArray()) { _, index ->
+                val (item, decision) = rows[index]
+                if (item.app.id in cfg!!.pending) {
+                    android.widget.Toast.makeText(this, R.string.child_request_waiting,
+                        android.widget.Toast.LENGTH_SHORT).show()
+                } else if (decision.reason == "group_limit") chooseTimeRequest(decision.groupId)
+                else AlertDialog.Builder(this).setTitle(item.app.displayName)
+                    .setMessage(R.string.child_app_ask_instruction)
+                    .setPositiveButton(R.string.child_ask_app) { _, _ ->
+                        if (policies.queueApproval(item.app)) {
+                            if (state.serviceRunning) runCatching {
+                                startService(Intent(this, TrackingService::class.java)
+                                    .setAction(TrackingService.ACTION_REQUEST_APP)
+                                    .putExtra("app_id", item.app.id))
+                            }
+                            android.widget.Toast.makeText(this, R.string.child_request_queued,
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }.setNegativeButton(android.R.string.cancel, null).show()
+            }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** Read-only view of existing local ledgers: no new access or upload. */
@@ -255,7 +479,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         val choices = mutableListOf(getString(R.string.local_history_total))
         val records = mutableListOf(ledger.usageSnapshot())
         groups.forEach { group ->
-            choices.add(getString(R.string.local_history_group, group.name))
+            choices.add(getString(R.string.local_history_group, groupLabel(group.name, group.builtin)))
             records.add(snapshot.groups.filter { it.groupId == group.id }
                 .associate { it.date to it.seconds })
         }
@@ -321,15 +545,17 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     private fun healthRow(parent: LinearLayout, name: String): TextView {
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (compactLayout) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             setPadding(0, dp(6), 0, dp(6))
         }
-        line.addView(label(name, 14f, TEXT), LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(label(name, 14f, TEXT), if (compactLayout) full(-2)
+            else LinearLayout.LayoutParams(0, -2, 1f))
         val status = label("…", 12f, MUTED, true).apply {
-            gravity = Gravity.END
-            maxLines = 2
+            gravity = if (compactLayout) Gravity.START else Gravity.END
+            if (!compactLayout) maxLines = 2
         }
-        line.addView(status, LinearLayout.LayoutParams(dp(174), -2))
+        line.addView(status, if (compactLayout) full(-2)
+            else LinearLayout.LayoutParams(dp(174), -2))
         parent.addView(line)
         return status
     }
@@ -337,6 +563,10 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     private fun loc(message: String): String = ScreenGuardI18n.text(this, message)
 
     private fun openLanguageSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            inform("Sur Android 12, ScreenGuard utilise la langue du système.")
+            return
+        }
         runCatching {
             startActivity(Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
                 data = Uri.parse("package:$packageName")
@@ -412,11 +642,14 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         setupPanel.addView(trackingAction, full(48))
         space(setupPanel, 8)
         notificationAction = action("Autoriser les notifications", false) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                PackageManager.PERMISSION_GRANTED) {
+            if (AndroidCompat.notificationsEnabled(this)) {
+                inform("✓ Notifications autorisées")
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
             } else {
-                inform("✓ Notifications autorisées")
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
             }
         }
         setupPanel.addView(notificationAction, full(48))
@@ -718,14 +951,54 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             else -> "● À vérifier"
         }, ready && !locked && !adminMissing)
 
-        quotaFigure.text = policy.secondsRemaining?.let { minutes(it / 60L) } ?: "—"
-        quotaFigure.setTextColor(if (locked) RED else NAVY)
-        quotaNote.text = loc(when (policy.mode) {
-            EnforcementPolicy.Mode.LOCK -> "Quota épuisé ou horaire terminé"
-            EnforcementPolicy.Mode.WARN -> "Le temps autorisé touche à sa fin"
-            EnforcementPolicy.Mode.ALLOW -> "Temps restant sur PC et tablette"
-            EnforcementPolicy.Mode.UNKNOWN -> "Décision du jour indisponible"
+        val today = LocalDate.now()
+        val pass = state.passRemainingSeconds()
+        val global = QuotaDashboard.global(state.dashboardReceipt(today), policy, LocalTime.now(), pass)
+        quotaTitle.setText(when (global.kind) {
+            QuotaDashboard.GlobalKind.WINDOW -> R.string.quota_dashboard_window_title
+            QuotaDashboard.GlobalKind.PASS -> R.string.quota_dashboard_pass_title
+            else -> R.string.quota_dashboard_global_title
         })
+        quotaFigure.textSize = if (global.kind == QuotaDashboard.GlobalKind.UNLIMITED ||
+            global.kind == QuotaDashboard.GlobalKind.BLOCKED) {
+            if (compactLayout) 24f else 30f
+        } else if (compactLayout) 32f else 44f
+        quotaFigure.text = when (global.kind) {
+            QuotaDashboard.GlobalKind.UNLIMITED -> getString(R.string.quota_dashboard_unlimited)
+            QuotaDashboard.GlobalKind.BLOCKED -> getString(R.string.quota_dashboard_blocked)
+            else -> global.seconds?.let(::remainingDuration) ?: "—"
+        }
+        quotaFigure.setTextColor(if (locked) RED else NAVY)
+        val windowEnd = global.windowEnd?.format(DateTimeFormatter.ofPattern("HH:mm"))
+        val quotaLabel = when (global.kind) {
+            QuotaDashboard.GlobalKind.PASS -> getString(R.string.child_parent_pass)
+            QuotaDashboard.GlobalKind.UNLIMITED -> getString(R.string.quota_dashboard_no_daily_limit)
+            QuotaDashboard.GlobalKind.WINDOW -> getString(R.string.quota_dashboard_until, windowEnd ?: "—")
+            QuotaDashboard.GlobalKind.BLOCKED -> if (state.parentLockActive())
+                getString(R.string.quota_dashboard_parent_lock)
+                else loc("Quota épuisé ou horaire terminé")
+            QuotaDashboard.GlobalKind.UNKNOWN -> loc("Décision du jour indisponible")
+            QuotaDashboard.GlobalKind.BUDGET -> listOfNotNull(
+                loc(if (policy.mode == EnforcementPolicy.Mode.WARN)
+                    "Le temps autorisé touche à sa fin" else "Temps restant sur PC et tablette"),
+                windowEnd?.let { getString(R.string.quota_dashboard_until, it) }
+            ).joinToString("\n")
+        }
+        val reading = appLedger.dashboardGroupReading(today)
+        val groupRows = QuotaDashboard.groups(
+            if (paired) appPolicies.config() else null, today, now,
+            reading?.seconds, if (statsAllowed) reading?.checkpointMillis ?: 0L else 0L,
+            appPolicies.elsewhereForDay(today), state.lastServerUpdateMillis
+        )
+        renderGroupQuotas(GroupQuotaView(groupRows, pass > 0L && !locked, locked))
+        val requestLabel = state.currentTimeRequest()?.let {
+            getString(when (it.status) {
+                "pending" -> R.string.child_request_waiting
+                "approved" -> R.string.child_request_approved
+                else -> R.string.child_request_declined
+            })
+        }
+        quotaNote.text = listOfNotNull(quotaLabel, requestLabel).joinToString("\n")
         tabletFigure.text = minutes(usedSeconds / 60L)
         syncFigure.text = if (online) ago(syncAge) else
             if (syncAge == Long.MAX_VALUE) "Jamais" else "Hors ligne · " + ago(syncAge)
@@ -778,8 +1051,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
             "3 · Démarrer / reprendre le suivi")
         restrictAction.text = loc(if (restrictOn && guardOk) "✓ Restrictions activées" else
             "4 · Activer les restrictions")
-        notificationAction.text = if (checkSelfPermission(
-                Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+        notificationAction.text = if (AndroidCompat.notificationsEnabled(this))
             loc("✓ Notifications autorisées") else loc("Autoriser les notifications")
         sensitiveAction.text = loc(when {
             adminMissing -> "⚠ Réactiver administrateur Android"
@@ -905,8 +1177,8 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
                     Intent(this, TrackingService::class.java)
                         .setAction(TrackingService.ACTION_START)
                 )
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
                 }
                 inform("Suivi demandé, synchronisation automatique activée.")
@@ -1133,8 +1405,9 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
 
     private fun card(color: Int): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(20), dp(20), dp(20))
-        background = rounded(color, 20)
+        val padding = dp(if (compactLayout) 10 else 20)
+        setPadding(padding, padding, padding, padding)
+        background = rounded(color, if (compactLayout) 14 else 20)
         elevation = dp(2).toFloat()
     }
 
@@ -1153,6 +1426,7 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
         return label(name, 14f, foreground, true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(10), dp(9), dp(10), dp(9))
+            if (compactLayout) minHeight = dp(48)
             isClickable = true
             isFocusable = true
             background = RippleDrawable(
@@ -1199,7 +1473,8 @@ class MainActivity : Activity(), ScreenGuardClient.Events {
     }
     private fun full(height: Int) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
-        if (height == -2) ViewGroup.LayoutParams.WRAP_CONTENT else dp(height)
+        if (height == -2 || (compactLayout && height in setOf(46, 48, 50, 52, 54)))
+            ViewGroup.LayoutParams.WRAP_CONTENT else dp(height)
     )
     private fun space(parent: LinearLayout, height: Int) {
         parent.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))

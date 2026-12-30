@@ -30,7 +30,8 @@ class ScreenGuardClient(
     private val appUsageSnapshot: (() -> AppUsageLedger.Snapshot)? = null,
     private val currentForeground: (() -> AppGroupPolicy.App?)? = null,
     private val policyStore: AppPolicyStore? = null,
-    private val webFilterRunning: (() -> Boolean)? = null
+    private val webFilterRunning: (() -> Boolean)? = null,
+    private val wireUsage: (() -> fr.sevenskies.screenguard.usage.UsageLedger.WireUsage)? = null
 ) {
     interface Events {
         fun status(text: String)
@@ -223,6 +224,8 @@ class ScreenGuardClient(
                             BuildConfig.VERSION_NAME,
                             buildList {
                                 if (appUsageSnapshot != null) add("app_usage")
+                                if (wireUsage != null) add("pass")
+                                if (wireUsage != null) add("time_request")
                                 if (webFilterRunning?.invoke() == true) add("web_filter")
                             }
                         ))) { "agent_hello was not queued" }
@@ -275,7 +278,6 @@ class ScreenGuardClient(
                             }
                             "config_push" -> {
                                 policyStore?.applyConfig(message)
-                                requestedApps.clear()
                                 ScreenGuardProtocol.warningThresholds(message)?.let {
                                     events.warningThresholds(it)
                                 }
@@ -344,11 +346,38 @@ class ScreenGuardClient(
         socket = ws
     }
 
+    fun requestTime(minutes: Int, groupId: String? = null) {
+        if (closed) return
+        scheduler.execute {
+            val ws = socket
+            if (!closed && connected && ws != null &&
+                runCatching { ws.send(ScreenGuardProtocol.timeRequest(minutes, groupId)) }.getOrDefault(false)) {
+                events.status("Demande de temps envoyée : attendre la réponse du serveur.")
+            } else {
+                events.status("Demande non envoyée : serveur hors ligne.")
+            }
+        }
+    }
+
+    fun requestApp(id: String) {
+        if (closed) return
+        scheduler.execute {
+            // Explicit child action may re-ask a previously denied app.
+            requestedApps.remove(id)
+            socket?.takeIf { connected }?.let { ws ->
+                runCatching { sendQuotaSnapshot(ws) }.onFailure {
+                    failConnection(ws, "Hors ligne — utilisation enregistrée localement.")
+                }
+            }
+        }
+    }
+
     private fun sendQuotaSnapshot(ws: WebSocket) {
         // The server MAX-merges these daily totals: resending is idempotent.
-        val snapshot = usageSnapshot?.invoke().orEmpty()
+        val wire = wireUsage?.invoke()
+        val snapshot = wire?.total ?: usageSnapshot?.invoke().orEmpty()
         if (snapshot.isNotEmpty()) {
-            if (!ws.send(ScreenGuardProtocol.usageSync(snapshot))) {
+            if (!ws.send(ScreenGuardProtocol.usageSync(snapshot, wire?.pass.orEmpty()))) {
                 throw IllegalStateException("usage_sync was not queued")
             }
         }
@@ -373,17 +402,12 @@ class ScreenGuardClient(
             }
             if (apps.isNotEmpty() || groups.isNotEmpty())
                 events.appUsageSyncQueued(apps.size, groups.size)
-            val config = policyStore?.config()
-            val foreground = currentForeground?.invoke()
-            if (config != null && foreground != null && foreground.id.isNotBlank() &&
-                AppGroupPolicy.decide(config, foreground, emptyMap(), emptyMap()).needsApproval) {
-                policyStore.queueApproval(foreground)
-            }
             policyStore?.pendingRequests()?.forEach { pending ->
                 if (pending.id !in requestedApps &&
                     ws.send(ScreenGuardProtocol.appRequest(
                         pending.id, pending.displayName, pending.categories))) {
                     requestedApps.add(pending.id)
+                    policyStore?.markRequestQueued(pending.id)
                 }
             }
         }

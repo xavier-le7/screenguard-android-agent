@@ -1,0 +1,147 @@
+name: Promote signed Android 0.10.38 to stable
+
+# Promote the already-signed, tested candidate without exposing signing keys.
+# This is intentionally limited to the protected main branch.
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/promote-android-01038.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: screenguard-stable-01038
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.repository == 'xavier-le7/screenguard-android-agent' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_REPO: ${{ github.repository }}
+      RC_SHA: d90e6f7feceaef98eb6c6f4e93967e0540f46c96
+      RC_TAG: android-v0.10.38-rc5
+      RC_NAME: screenguard-android-agent-v0.10.38-rc5.apk
+      APK_SHA256: 6d9f8b3049314181aaa0565bb9851914465c492269629b7e5a17b683d4dda07b
+      TAG: v0.10.38
+      NAME: screenguard-android-agent-v0.10.38.apk
+      IMAGE: ghcr.io/xavier-le7/screenguard-android-agent-apk:v0.10.38
+    steps:
+      - name: Checkout protected main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify source matches the signed candidate and run privacy preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$RC_TAG^{commit}")" = "$RC_SHA"
+          git diff --exit-code "$RC_SHA" HEAD -- app build.gradle.kts settings.gradle.kts gradle.properties packaging scripts
+          grep -Eq 'versionCode = 32$' app/build.gradle.kts
+          grep -Eq 'versionName = "0.10.38"$' app/build.gradle.kts
+          python3 scripts/check-public-snapshot.py
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          "$SDKMANAGER" --install "build-tools;35.0.0"
+      - name: Verify candidate hash, signing certificate and version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p candidate previous release
+          gh release download "$RC_TAG" --pattern '*.apk*' --dir candidate
+          (cd candidate && sha256sum --check "$RC_NAME.sha256")
+          printf '%s  %s\n' "$APK_SHA256" "candidate/$RC_NAME" | sha256sum --check
+          gh release download v0.10.35 --pattern '*.apk' --dir previous
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$APKSIGNER" verify --verbose --print-certs "candidate/$RC_NAME" > candidate/signature.txt
+          "$APKSIGNER" verify --verbose --print-certs previous/screenguard-android-agent-v0.10.35.apk > previous/signature.txt
+          grep -Fq 'Verified using v2 scheme (APK Signature Scheme v2): true' candidate/signature.txt
+          digest() { sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$1" | head -n 1; }
+          CERT="$(digest candidate/signature.txt)"
+          test -n "$CERT"
+          test "$CERT" = "$(digest previous/signature.txt)"
+          "$AAPT" dump badging "candidate/$RC_NAME" > candidate/badging.txt
+          grep -E "^package: .*name='fr.sevenskies.screenguard.agent'.*versionCode='32'.*versionName='0.10.38'" candidate/badging.txt
+          grep -Fx "sdkVersion:'31'" candidate/badging.txt
+          grep -Fx "targetSdkVersion:'35'" candidate/badging.txt
+          if grep -q '^application-debuggable' candidate/badging.txt; then exit 1; fi
+          cp "candidate/$RC_NAME" "release/$NAME"
+          (cd release && sha256sum "$NAME" > "$NAME.sha256")
+          cp "release/$NAME" release/app.apk
+      - name: Check existing stable release
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            mkdir -p existing
+            gh release download "$TAG" --pattern '*.apk*' --dir existing
+            (cd existing && sha256sum --check "$NAME.sha256")
+            cmp "existing/$NAME" "release/$NAME"
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              echo "::error::Existing stable tag without release; refusing to replace it."
+              exit 1
+            fi
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Sign in to GHCR
+        if: steps.existing.outputs.exists == 'false'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish identical APK to GHCR
+        if: steps.existing.outputs.exists == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            docker pull "$IMAGE"
+            CID="$(docker create "$IMAGE" /bin/true)"
+            trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+            docker cp "$CID:/screenguard-android-agent.apk" existing-ghcr.apk
+            cmp existing-ghcr.apk "release/$NAME"
+          else
+            docker build --pull --file packaging/apk.Dockerfile --tag "$IMAGE" release
+            docker push "$IMAGE"
+          fi
+          docker manifest inspect "$IMAGE" >/dev/null
+      - name: Publish stable GitHub Release without rebuilding
+        if: steps.existing.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp docs/releases/v0.10.38.md "$RUNNER_TEMP/release-notes.md"
+          printf '\n### APK verification\n\n- APK SHA-256: %s\n- Same bytes as signed 0.10.38-rc5; same signing certificate as v0.10.35.\n' "$APK_SHA256" >> "$RUNNER_TEMP/release-notes.md"
+          gh release create "$TAG" "release/$NAME" "release/$NAME.sha256" \
+            --target "$GITHUB_SHA" --title "ScreenGuard Android Agent $TAG" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" --latest
+          gh release view "$TAG" --json url,assets,isPrerelease
+      - name: Archive verified stable APK and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenguard-android-agent-v0.10.38-stable
+          path: |
+            release/screenguard-android-agent-v0.10.38.apk
+            release/screenguard-android-agent-v0.10.38.apk.sha256
+          if-no-files-found: error
+          retention-days: 14

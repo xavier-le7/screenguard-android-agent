@@ -1,7 +1,10 @@
 package fr.sevenskies.screenguard.enforcement
 
+import fr.sevenskies.screenguard.compat.AndroidCompat
+import fr.sevenskies.screenguard.compat.CompactLayout
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,12 +27,15 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import fr.sevenskies.screenguard.R
 import fr.sevenskies.screenguard.i18n.ScreenGuardI18n
 import fr.sevenskies.screenguard.storage.AgentStore
 import fr.sevenskies.screenguard.storage.AppPolicyStore
 import fr.sevenskies.screenguard.usage.AppUsageLedger
+import fr.sevenskies.screenguard.usage.AppCollectionPolicy
 import fr.sevenskies.screenguard.storage.TrackingStatus
 import fr.sevenskies.screenguard.security.ParentPin
 import fr.sevenskies.screenguard.tracking.AgentDiagnostics
@@ -59,12 +65,21 @@ class GuardAccessibilityService : AccessibilityService() {
     private var appBlockPackage: String? = null
     private var lastDiagnostic: String? = null
     private var lastFallbackElapsed = 0L
+    private var lastAppFallbackElapsed = 0L
     private var overlayKind: String? = null
     private var overlayAppReason: String? = null
+    private var overlayAppId: String? = null
     private var quotaOverlayWasParentLock: Boolean? = null
     private var settingsActivity: String? = null
     private var lastSettingsEventElapsed = 0L
     private lateinit var parentPin: ParentPin
+    private var wakeReceiverRegistered = false
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_USER_PRESENT ||
+                intent?.action == Intent.ACTION_SCREEN_ON) reevaluate()
+        }
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -99,6 +114,15 @@ class GuardAccessibilityService : AccessibilityService() {
                 AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
             notificationTimeout = 100
         }
+        // React immediately to wake/unlock, with the existing poll as fallback.
+        if (!wakeReceiverRegistered) {
+            wakeReceiverRegistered = runCatching {
+                AndroidCompat.registerWakeReceiver(this, wakeReceiver)
+                true
+            }.onFailure { Log.w("ScreenGuardGuard", "Wake receiver unavailable; using poll", it) }
+                .getOrDefault(false)
+        }
+        handler.removeCallbacks(poll)
         handler.post(poll)
     }
 
@@ -137,6 +161,14 @@ class GuardAccessibilityService : AccessibilityService() {
         if (!::state.isInitialized) return
         val now = System.currentTimeMillis()
         val rootPkg = rootInActiveWindow?.packageName?.toString()
+        // Only a live, unlocked, unobstructed accessibility root can seed the
+        // next application interval. A keyboard or our own overlay is not evidence.
+        if (state.trackingEnabled && power.isInteractive && !keyguard.isKeyguardLocked &&
+            overlayKind == null && !rootPkg.isNullOrBlank() && !isKeyboardPackage(rootPkg)) {
+            AppUsageLedger.observeForeground(rootPkg, now)
+        } else {
+            AppUsageLedger.observeForeground(null)
+        }
         // An Accessibility overlay may become the active root while the PIN
         // keyboard is displayed. Keep the parent prompt in front until
         // approval or the Home action, rather than clearing it every
@@ -179,31 +211,46 @@ class GuardAccessibilityService : AccessibilityService() {
             return
         }
         if (overlayKind == "settings") hideOverlay()
-        var age = now - state.lastCollectionMillis
-        // The accessibility service remains active on some Samsung devices
-        // when the tracking foreground service is stopped. Use one shared
-        // ledger lock and checkpoint: a fallback collection is NOT a second
-        // independent counter and therefore does not double-report usage.
-        val fallbackNeeded = !state.serviceRunning || age > 25_000L
-        if (state.restrictionsEnabled && state.trackingEnabled &&
-            ledger.hasPermission() && power.isInteractive && !keyguard.isKeyguardLocked &&
-            fallbackNeeded && SystemClock.elapsedRealtime() - lastFallbackElapsed >= 10_000L) {
-            lastFallbackElapsed = SystemClock.elapsedRealtime()
-            val recovered = runCatching { ledger.collect() }.getOrDefault(false)
-            if (recovered) {
-                state.lastCollectionMillis = System.currentTimeMillis()
-                state.lastFallbackCollectionMillis = state.lastCollectionMillis
-                age = 0L
+        // Independent fallback checks: a fresh screen counter does not imply
+        // a fresh application counter. Both reuse their one process-wide ledger
+        // locks and persisted checkpoints; no second counter or duplicate upload.
+        val nearPassExpiry = state.passRemainingSeconds() in 1L..15L
+        val screenFallback = AppCollectionPolicy.fallbackNeeded(
+            state.serviceRunning, now, state.lastCollectionMillis) || nearPassExpiry
+        val appFallback = AppCollectionPolicy.fallbackNeeded(
+            state.serviceRunning, now, appLedger.lastCheckpointMillis())
+        val elapsed = SystemClock.elapsedRealtime()
+        if (state.trackingEnabled && ledger.hasPermission() &&
+            power.isInteractive && !keyguard.isKeyguardLocked) {
+            if (screenFallback && elapsed - lastFallbackElapsed >=
+                (if (nearPassExpiry) 1_000L else 10_000L)) {
+                lastFallbackElapsed = elapsed
+                val recovered = runCatching { ledger.collect() }.getOrDefault(false)
+                if (recovered) {
+                    state.lastCollectionMillis = System.currentTimeMillis()
+                    state.lastFallbackCollectionMillis = state.lastCollectionMillis
+                }
+            }
+            if (appFallback && elapsed - lastAppFallbackElapsed >= 10_000L) {
+                lastAppFallbackElapsed = elapsed
+                runCatching {
+                    appLedger.collect(appPolicies.config() ?: AppGroupPolicy.Config(
+                        emptyList(), null, emptySet()))
+                }.onFailure { Log.w("ScreenGuardApps", "Fallback app sample unavailable", it) }
             }
         }
+        // Known global/group locks must not disappear merely because collection
+        // failed. Do not invent elapsed time or a restriction from unknown usage.
+        val decisionAt = System.currentTimeMillis()
+        val mode = state.policyAt(ledger.todaySeconds()).mode
+        val usageFresh = AppCollectionPolicy.fresh(decisionAt, state.lastCollectionMillis)
+        val appFresh = AppCollectionPolicy.fresh(decisionAt, appLedger.lastCheckpointMillis())
         val reason = when {
             !state.restrictionsEnabled -> "Restrictions non activées"
             !state.trackingEnabled -> "Suivi désactivé"
             !ledger.hasPermission() -> "Statistiques d'utilisation non autorisées"
             !power.isInteractive -> "Écran éteint"
             keyguard.isKeyguardLocked -> "Tablette verrouillée"
-            state.lastCollectionMillis == 0L || age > 120_000L ->
-                "Compteur indisponible, vérifier le suivi Android"
             else -> null
         }
         ProtectionHealthReporter.check(this, state, ledger.hasPermission())
@@ -225,22 +272,21 @@ class GuardAccessibilityService : AccessibilityService() {
             hideOverlay()
             return
         }
-        val mode = state.policyAt(ledger.todaySeconds()).mode
-        val locallyTestLocked = System.currentTimeMillis() < state.testLockUntilMillis
+        val locallyTestLocked = usageFresh && decisionAt < state.testLockUntilMillis
         val essential = isEssentialPackage(pkg)
+        // The recorded same-day totals are a lower bound when stale. Explicit
+        // denials/approvals and an already exhausted group remain enforceable.
+        // Missing minutes are never fabricated to infer a new timed restriction.
         val appPolicy = if (!essential && state.restrictionsEnabled) {
             val config = appPolicies.config()
             if (config != null) {
                 val app = appLedger.info(pkg)
                 if (app.id.isNotBlank()) AppGroupPolicy.decide(
-                    config, app, appLedger.todayGroupSeconds(), appPolicies.elsewhere())
+                    config, app, appLedger.todayGroupSeconds(), appPolicies.elsewhere(),
+                    passActive = state.passRemainingSeconds() > 0)
                 else null
             } else null
         } else null
-        if (appPolicy?.needsApproval == true) {
-            val app = appLedger.info(pkg)
-            if (app.id.isNotBlank()) appPolicies.queueApproval(app)
-        }
         val appDenied = appPolicy?.blocked == true
         // Linux can terminate a process; Android cannot terminate arbitrary apps.
         // Give an exhausted time-limit 10 seconds, then cover only that app
@@ -260,8 +306,7 @@ class GuardAccessibilityService : AccessibilityService() {
         val appGrace = appPolicy?.reason == "group_limit" &&
             (now - appBlockStartedAt < 10_000L)
         val blockApp = appDenied && !appGrace
-        val block = !essential &&
-            (mode == EnforcementPolicy.Mode.LOCK || locallyTestLocked || blockApp)
+        val block = ForegroundBlockPolicy.shouldBlock(essential, mode, locallyTestLocked, blockApp)
         val diagnosis = when {
             isEssentialPackage(pkg) -> "Application protégée : $pkg"
             locallyTestLocked -> if (block) "TEST : blocage demandé pour $pkg"
@@ -269,6 +314,9 @@ class GuardAccessibilityService : AccessibilityService() {
             mode == EnforcementPolicy.Mode.LOCK -> "Quota épuisé : blocage demandé pour $pkg"
             blockApp -> "Limite applicative : blocage demandé pour $pkg"
             appGrace -> "Limite applicative : fermeture dans 10 secondes pour $pkg"
+            !ForegroundBlockPolicy.collectionAllowsEvaluation(usageFresh, mode) ->
+                "Compteur écran indisponible, vérifier le suivi Android"
+            !appFresh -> "Compteur applications indisponible, vérifier le suivi Android"
             else -> "Quota autorisé pour $pkg"
         }
         publishDiagnostic(diagnosis, pkg)
@@ -279,7 +327,10 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         if (block) {
             if (blockApp && mode != EnforcementPolicy.Mode.LOCK && !locallyTestLocked) {
-                showAppOverlay(appPolicy?.reason ?: "group_limit")
+                val app = appLedger.info(pkg)
+                val reason = appPolicy?.reason ?: "group_limit"
+                appPolicies.noteClosed(app, reason)
+                showAppOverlay(reason, app)
             } else showOverlay()
         } else hideOverlay()
     }
@@ -360,11 +411,26 @@ class GuardAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private val compactLayout: Boolean
+        get() = resources.configuration.let { CompactLayout.isCompact(it.screenWidthDp, it.screenHeightDp) }
+
+    // Keep an opaque, full-window blocking surface even when the controls
+    // need to scroll (including when the keyboard reduces the available height).
+    private fun overlaySurface(content: LinearLayout, color: Int): View =
+        if (!compactLayout) content else ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(color)
+            addView(content, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
     private fun showSettingsOverlay() {
         if (overlayKind == "settings" && overlay != null) return
         hideOverlay()
         val scale = resources.displayMetrics.density
-        val padding = (24 * scale).toInt()
+        val padding = ((if (compactLayout) 12 else 24) * scale).toInt()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -373,14 +439,14 @@ class GuardAccessibilityService : AccessibilityService() {
         }
         content.addView(TextView(this).apply {
             text = loc("Réglage protégé")
-            textSize = 27f
+            textSize = if (compactLayout) 22f else 27f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
         })
         content.addView(TextView(this).apply {
             text = loc("Ce réglage peut modifier la protection ScreenGuard. ") +
                 loc("Le code parent autorise les réglages sensibles pendant 15 minutes.")
-            textSize = 17f
+            textSize = if (compactLayout) 15f else 17f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setPadding(0, padding / 2, 0, padding)
@@ -440,9 +506,10 @@ class GuardAccessibilityService : AccessibilityService() {
             title = "ScreenGuard - autorisation parentale"
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
+        val surface = overlaySurface(content, Color.rgb(18, 30, 49))
         runCatching {
-            windows.addView(content, params)
-            overlay = content
+            windows.addView(surface, params)
+            overlay = surface
             overlayKind = "settings"
         }.onFailure {
             state.message = "Protection des paramètres indisponible : " +
@@ -475,31 +542,49 @@ class GuardAccessibilityService : AccessibilityService() {
         return pkg == resolved
     }
 
-    private fun showAppOverlay(reason: String) {
-        if (overlayKind == "app" && overlay != null && overlayAppReason == reason) return
+    private fun showAppOverlay(reason: String, app: AppGroupPolicy.App) {
+        val pending = app.id in (appPolicies.config()?.pending ?: emptySet())
+        val displayReason = if (pending) "pending" else reason
+        if (overlayKind == "app" && overlay != null && overlayAppReason == displayReason &&
+            overlayAppId == app.id) return
         hideOverlay()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(36, 36, 36, 36)
+            val padding = if (compactLayout) (12 * resources.displayMetrics.density).toInt() else 36
+            setPadding(padding, padding, padding, padding)
             setBackgroundColor(Color.rgb(18, 26, 42))
         }
         content.addView(TextView(this).apply {
             text = loc("Application protégée")
-            textSize = 27f
+            textSize = if (compactLayout) 22f else 27f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         })
         content.addView(TextView(this).apply {
             text = when (reason) {
-                "approval_required" -> loc("Cette application attend l'autorisation des parents.")
+                "approval_required" -> getString(if (pending) R.string.child_request_waiting else R.string.child_app_ask_instruction)
                 "parent_denied" -> loc("Cette application est bloquée par les parents.")
                 else -> loc("Le temps autorisé pour cette application est terminé.")
             }
-            textSize = 17f
+            textSize = if (compactLayout) 15f else 17f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            setPadding(0, 22, 0, 30)
+            setPadding(0, if (compactLayout) 10 else 22, 0, if (compactLayout) 14 else 30)
+        })
+        if (reason != "group_limit" && !pending) content.addView(Button(this).apply {
+            text = getString(R.string.child_ask_app)
+            setOnClickListener {
+                if (appPolicies.queueApproval(app)) {
+                    isEnabled = false
+                    text = getString(R.string.child_request_queued)
+                    runCatching {
+                        startService(Intent(this@GuardAccessibilityService, fr.sevenskies.screenguard.tracking.TrackingService::class.java)
+                            .setAction(fr.sevenskies.screenguard.tracking.TrackingService.ACTION_REQUEST_APP)
+                            .putExtra("app_id", app.id))
+                    }
+                }
+            }
         })
         content.addView(Button(this).apply {
             text = loc("Retour à l'accueil")
@@ -516,11 +601,13 @@ class GuardAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER; title = "ScreenGuard - application restreinte" }
+        val surface = overlaySurface(content, Color.rgb(18, 26, 42))
         runCatching {
-            windows.addView(content, params)
-            overlay = content
+            windows.addView(surface, params)
+            overlay = surface
             overlayKind = "app"
-            overlayAppReason = reason
+            overlayAppReason = displayReason
+            overlayAppId = app.id
             OverlayUsageGate.begin(this)
         }.onFailure {
             Log.e("ScreenGuardGuard", "App overlay unavailable", it)
@@ -535,13 +622,14 @@ class GuardAccessibilityService : AccessibilityService() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(36, 36, 36, 36)
+            val padding = if (compactLayout) (12 * resources.displayMetrics.density).toInt() else 36
+            setPadding(padding, padding, padding, padding)
             setBackgroundColor(Color.rgb(18, 26, 42))
         }
         val heading = TextView(this).apply {
             text = if (parentLocked) loc("Verrouillé par un parent")
                 else loc("Temps d'écran terminé")
-            textSize = 27f
+            textSize = if (compactLayout) 22f else 27f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
         }
@@ -554,9 +642,9 @@ class GuardAccessibilityService : AccessibilityService() {
                     loc(" sont épuisés. ") +
                     loc("Les applications restent fermées jusqu'à autorisation.")
             }
-            textSize = 17f
+            textSize = if (compactLayout) 15f else 17f
             gravity = Gravity.CENTER
-            setPadding(0, 22, 0, 30)
+            setPadding(0, if (compactLayout) 10 else 22, 0, if (compactLayout) 14 else 30)
             setTextColor(Color.WHITE)
         }
         val home = Button(this).apply {
@@ -577,9 +665,10 @@ class GuardAccessibilityService : AccessibilityService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER; title = "ScreenGuard - blocage applications" }
+        val surface = overlaySurface(content, Color.rgb(18, 26, 42))
         runCatching {
-            windows.addView(content, params)
-            overlay = content
+            windows.addView(surface, params)
+            overlay = surface
             overlayKind = "quota"
             quotaOverlayWasParentLock = parentLocked
             OverlayUsageGate.begin(this)
@@ -597,20 +686,29 @@ class GuardAccessibilityService : AccessibilityService() {
         overlay = null
         overlayKind = null
         overlayAppReason = null
+        overlayAppId = null
         quotaOverlayWasParentLock = null
         runCatching { windows.removeView(view) }
         if (wasUsageBlock) OverlayUsageGate.end(this)
     }
 
-    override fun onInterrupt() { hideOverlay() }
+    override fun onInterrupt() {
+        AppUsageLedger.observeForeground(null)
+        hideOverlay()
+    }
 
     override fun onDestroy() {
+        AppUsageLedger.observeForeground(null)
         AgentDiagnostics(this).record(AgentDiagnostics.Event.ACCESSIBILITY_STOPPED)
         if (::state.isInitialized) {
             state.accessibilityServiceConnected = false
             state.lastGuardReason = "Service d'accessibilité arrêté"
         }
         handler.removeCallbacks(poll)
+        if (wakeReceiverRegistered) {
+            unregisterReceiver(wakeReceiver)
+            wakeReceiverRegistered = false
+        }
         hideOverlay()
         super.onDestroy()
     }

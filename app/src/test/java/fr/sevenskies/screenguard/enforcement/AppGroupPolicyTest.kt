@@ -137,4 +137,19 @@ class AppGroupPolicyTest {
         assertTrue(old.pending.isEmpty())
     }
 
+    @Test fun parentPassRetainsExplicitBlocksButLiftsTimedAndPendingApps() {
+        val pending = AppGroupPolicy.App("p", "Pending", emptyList())
+        val denied = AppGroupPolicy.App("d", "Denied", emptyList())
+        val blocked = AppGroupPolicy.App("b", "Blocked", emptyList())
+        val g = AppGroupPolicy.Group("blocked", "Blocked",
+            listOf(pending, denied, blocked).map { AppGroupPolicy.Rule("app_id", it.id, false) },
+            emptyMap(), 0, "blocked")
+        val cfg = AppGroupPolicy.Config(listOf(g), setOf(pending.id), setOf(denied.id), setOf(pending.id))
+        assertTrue(AppGroupPolicy.decide(cfg, pending, emptyMap(), emptyMap()).blocked)
+        assertFalse(AppGroupPolicy.decide(cfg, pending, emptyMap(), emptyMap(), passActive = true).blocked)
+        assertTrue(AppGroupPolicy.decide(cfg, denied, emptyMap(), emptyMap(), passActive = true).blocked)
+        assertTrue(AppGroupPolicy.decide(cfg, blocked, emptyMap(), emptyMap(), passActive = true).blocked)
+        val unknown = AppGroupPolicy.App("x", "Unknown", emptyList())
+        assertFalse(AppGroupPolicy.decide(cfg, unknown, emptyMap(), emptyMap(), passActive = true).blocked)
+    }
 }

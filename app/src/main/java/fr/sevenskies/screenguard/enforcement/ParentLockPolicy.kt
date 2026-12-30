@@ -27,7 +27,18 @@ object ParentLockPolicy {
         if (wasParent && received == "lock" && remainingMinutes > 0) "allow" else received
 
     /** Best-effort offline schedule projection in the tablet's local timezone. */
-    fun scheduleAllows(config: JSONObject, day: LocalDate, time: LocalTime): Boolean {
+    fun scheduleAllows(config: JSONObject, day: LocalDate, time: LocalTime,
+                       nowEpochSeconds: Long = day.atTime(time).atZone(java.time.ZoneId.systemDefault()).toEpochSecond()): Boolean {
+        val extra = config.optJSONArray("extra_windows")
+        if (extra != null) for (i in 0 until extra.length()) {
+            val span = extra.optJSONObject(i) ?: continue
+            val start = span.optLong("start", Long.MAX_VALUE)
+            val end = span.optLong("end", Long.MIN_VALUE)
+            if (start <= nowEpochSeconds && nowEpochSeconds < end &&
+                start >= day.atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond() &&
+                end <= day.plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond())
+                return true
+        }
         val schedules = config.optJSONArray("schedules") ?: return true
         if (schedules.length() == 0) return true
         val weekday = day.dayOfWeek.value - 1

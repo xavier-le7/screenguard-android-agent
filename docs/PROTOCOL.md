@@ -1,13 +1,14 @@
-# ScreenGuard server v0.10.27 — Android wire protocol
+# ScreenGuard server v0.10.38 — Android wire protocol (development)
 
-The Android child agent implements ScreenGuard [upstream v0.10.27](https://github.com/adambie/screenguard/tree/v0.10.27) WebSocket protocol, extending v0.10.18 with the additive optional `parent_lock` config field. No custom server API or Android schema migration is required. **Server v0.10.17 does not support `app_usage_sync`.**
+The Android development candidate targets [upstream v0.10.38](https://github.com/adambie/screenguard/tree/v0.10.38), carrying forward v0.10.36 parent-pass and explicit-request support. The v0.10.38 optional Linux local-user `has_password` field is omitted: Android's logical UID is not a PAM account. No custom server API or Android schema migration is required. **Server v0.10.17 does not support `app_usage_sync`.**
 
 ## Transport, pairing and identity
 
 Configure an HTTPS/TLS-trusted `wss://<server>/ws` URL. Pair using `pairing_request`; store the accepted bearer token encrypted using Android Keystore. On an authenticated connection:
 
-- `agent_hello` contains `machine_id`, `hostname`, `timezone`, numeric `agent_version: "0.10.18"`, `last_config_version`, and `capabilities`.
+- `agent_hello` contains `machine_id`, `hostname`, `timezone`, numeric `agent_version: "0.10.38"`, `last_config_version`, and `capabilities`.
 - `user_list_update` maps one Android user to protocol `local_uid: 1000`; the supplied display name is not hard-coded.
+- The development candidate advertises `pass` and `time_request`; see [v0.10.36](releases/v0.10.36.md) for request and pass semantics. The server alone grants additional time.
 - `capabilities` includes `app_usage` when the app collector is configured. It includes `web_filter` **only when the optional DNS VPN is running and the parent opted in**. The VPN's limited DNS coverage must not be confused with robust per-app web enforcement.
 - The server stores `web_filter_available` from the initial hello; the agent reconnects when the DNS service changes state to update this badge. The protocol has no dedicated live `dns_active` field.
 
@@ -40,7 +41,7 @@ Android app IDs use the accepted upstream `desktop:android.<package>` form. Only
 - `config_push` includes `app_groups`, weekday `daily_limits`, `adjustment_today`, `app_approval` and `blocked_domains`. The agent stores matching local-user policy for offline enforcement.
 - `remaining_update.users[].group_usage_elsewhere` supplies usage from other devices; it is combined with local totals to enforce shared limits.
 - `app_request` asks the server to approve a newly used application. Requests are persisted locally to survive leaving the blocked app, and delivered when online.
-- Android uses an Accessibility overlay for blocked/group-expired apps, rather than a Linux process kill.
+- Android uses an Accessibility overlay for blocked/group-expired apps, rather than a Linux process kill. The global quota applies to every nonessential application, even without a specific group limit. Essential system apps remain available; a group with no limit is not a global-quota exemption.
 
 ## Parent lock (server v0.10.22)
 

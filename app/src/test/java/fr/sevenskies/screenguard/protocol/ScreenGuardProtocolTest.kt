@@ -56,6 +56,9 @@ class ScreenGuardProtocolTest {
         assertEquals(1000, user.getInt("local_uid"))
         assertEquals("alex", user.getString("username"))
         assertEquals("Alex", user.getString("display_name"))
+        // Android's logical child is not a Linux login/PAM account.
+        assertFalse(user.has("has_password"))
+        assertFalse(user.has("can_admin"))
     }
 
     @Test fun quotaHeartbeatIncludesLinkedUidButNeverConsumesTime() {
@@ -237,5 +240,42 @@ class ScreenGuardProtocolTest {
         val result = ScreenGuardProtocol.parse(json)
         assertEquals("remaining_update", result.type)
         assertEquals(23, ScreenGuardProtocol.remainingForLocalUser(result)?.minutes)
+    }
+    @Test fun timeRequestAndPassFieldsMatchUpstreamAndOldFrames() {
+        val request = JSONObject(ScreenGuardProtocol.timeRequest(30, "games"))
+        assertEquals("time_request", request.getString("type"))
+        assertEquals(1000, request.getJSONObject("payload").getInt("local_uid"))
+        assertEquals("games", request.getJSONObject("payload").getString("group_id"))
+        assertFalse(JSONObject(ScreenGuardProtocol.timeRequest(15)).getJSONObject("payload").has("group_id"))
+        val actual = ScreenGuardProtocol.usageSync(mapOf("2026-12-23" to 120L),
+            mapOf("2026-12-23" to 60L))
+        val row = JSONObject(actual).getJSONObject("payload").getJSONArray("usage").getJSONObject(0)
+        assertEquals(120L, row.getLong("used_seconds"))
+        assertEquals(60L, row.getLong("pass_seconds"))
+        val old = JSONObject(ScreenGuardProtocol.usageSync(mapOf("2026-12-23" to 120L)))
+            .getJSONObject("payload").getJSONArray("usage").getJSONObject(0)
+        assertFalse(old.has("pass_seconds"))
+        val msg = ScreenGuardProtocol.parse("""{"type":"remaining_update","payload":{"users":[
+            {"local_uid":1000,"remaining_minutes":12,"enforce":"allow","pass_remaining_seconds":90,
+             "time_request":{"id":"r","minutes":15,"status":"approved","answer":"pass","granted_minutes":15}}]}}""")
+        val decision = ScreenGuardProtocol.remainingForLocalUser(msg)!!
+        assertEquals(90L, decision.passRemainingSeconds)
+        assertEquals("approved", decision.timeRequest?.status)
+    }
+    @Test fun dailyLimitMetadataDistinguishesNullMissingAndZero() {
+        fun decision(extra: String): ScreenGuardProtocol.RemainingDecision {
+            val message = ScreenGuardProtocol.parse("""{"type":"remaining_update","payload":{"users":[{"local_uid":1000,"remaining_minutes":165,"enforce":"allow"$extra}]}}""")
+            return ScreenGuardProtocol.remainingForLocalUser(message)!!
+        }
+        assertFalse(decision("").limitTodayKnown)
+        val unlimited = decision(",\"limit_today_minutes\":null")
+        assertTrue(unlimited.limitTodayKnown)
+        assertNull(unlimited.limitTodayMinutes)
+        val zero = decision(",\"limit_today_minutes\":0")
+        assertTrue(zero.limitTodayKnown)
+        assertEquals(0, zero.limitTodayMinutes)
+        val finite = decision(",\"limit_today_minutes\":90")
+        assertTrue(finite.limitTodayKnown)
+        assertEquals(90, finite.limitTodayMinutes)
     }
 }

@@ -15,7 +15,7 @@ App IDs are mapped to the accepted upstream format `desktop:android.<package-nam
 
 To resolve foreground app labels and game categories on Android 11+, this sideloaded agent requests `QUERY_ALL_PACKAGES`, in addition to Android Usage Access. This is a sensitive Android/Google Play permission and would require a separate store-policy review before any Play distribution.
 
-The app collector replays today's retained Android usage events on first use and after an interrupted session/boot where possible. Android may omit events or remove historical data: long gaps and manufacturer-specific behavior can reduce accuracy. Time in background or with screen locked is not counted.
+The RC2 development collector replays retained events after its persisted checkpoint. A reboot or clock discontinuity preserves cumulative records and avoids replaying already committed history; it resumes only from a safe boundary. Android may omit events or remove historical data: long gaps and vendor-specific behavior can reduce accuracy. It tracks resumed activities rather than only package transitions; a recent accessible foreground window may seed the next interval, never historical time. Background and locked-screen time are excluded.
 
 ## Wire protocol and idempotency
 
@@ -44,7 +44,9 @@ If an app is denied or its group quota is exhausted, ScreenGuard's Accessibility
    - `apps_scan`: result of last collection scan.
    - `events`, `resumed`, `bootstrap`: bounded aggregate event counters.
    - `app_count`, `today_seconds`: local per-app accounting.
+   - RC2: `usage_today_screen_s`, `app_s`, `group_s`, `app_checkpoint_ms`, `app_fresh`: independent local aggregate counters and app checkpoint freshness. Screen/app/group totals are not necessarily equal (system packages, ungrouped apps and pass time).
    - `sync_app_entries`, `sync_group_entries`, `sync_queued_at_ms`: messages queued by the agent, **not proof of server acceptance**.
+   - Official ScreenGuard Mobile v0.0.21 refreshes profile status every 30 seconds but not the editable apps board; pull to refresh on that screen before comparing numbers.
 5. If local app counts are nonzero and the server UI remains empty, check backend version, profile association and server-side reception rather than assuming Android failed to collect.
 
 ### Suggested regression tests
