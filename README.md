@@ -5,15 +5,15 @@
 [![Android CI](https://github.com/xavier-le7/screenguard-android-agent/actions/workflows/android-ci.yml/badge.svg)](https://github.com/xavier-le7/screenguard-android-agent/actions/workflows/android-ci.yml)
 **License:** [GNU AGPL-3.0-or-later](LICENSE)
 
-**Current stable release:** **[v0.10.35](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.35)** (Android `versionCode 26`), compatible with ScreenGuard **server v0.10.35 and later**. Requires **Android 14 or later** (minSdk 34).
+**Current stable release:** **[v0.10.38](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.38)** (Android `versionCode 32`), aligned with ScreenGuard **0.10.38**; server-side features depend on the server version. Requires **Android 12 or later** (minSdk 31; targetSdk 35).
 
 > **Important:** Parental controls are best-effort on Android. This agent is not a certified, tamper-proof product. Its optional DNS filter does **not** prevent DNS-over-HTTPS (DoH), DNS-over-TLS (DoT), IPv6 DNS or every VPN/browser bypass.
 
-## Features in v0.10.35
+## Features in v0.10.38
 
-**Stable 0.10.35:** promotes the signed 0.10.35-rc1 at the maintainer's explicit request. Includes the 0.10.24 protections plus WebSocket recovery, pending and no-approval group semantics, dated group adjustments and local seven-day history. Automated CI/signing checks passed; physical-device testing has not been independently confirmed. See [release notes and regression checklist](docs/releases/v0.10.35.md).
+**Stable 0.10.38:** promotes the already-signed 0.10.38-rc5 APK without rebuilding. Carries forward 0.10.36 and 0.10.38 improvements: wake enforcement, app/group usage recovery, remaining group allowances, localized built-in groups, Android 12 support and an adaptive compact dashboard. Automated CI, API lint and Android 12/15 emulator installation/dashboard checks passed; physical-device regression has not been independently confirmed. See [release notes and regression checklist](docs/releases/v0.10.38.md).
 
-**Development:** [0.10.38-rc2](docs/releases/v0.10.38-rc2.md) on `dev` carries forward 0.10.36 and 0.10.38-rc1 changes, and fixes independent app/group collection, foreground detection and non-destructive cumulative recovery. This candidate is not the stable release. The global screen quota still applies to all nonessential apps, whether or not a group has its own limit.
+The global screen quota still applies to all nonessential apps, whether or not a group has its own limit.
 
 | Feature | Behavior and limitations |
 | --- | --- |
@@ -34,7 +34,7 @@ The project has six locale resource sets (French, English, Spanish, German, Port
 
 ## Install and pair
 
-1. Install the **[maintainer-signed v0.10.35 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.35/screenguard-android-agent-v0.10.35.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.35/screenguard-android-agent-v0.10.35.apk.sha256).
+1. Install the **[maintainer-signed v0.10.38 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.38/screenguard-android-agent-v0.10.38.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.38/screenguard-android-agent-v0.10.38.apk.sha256).
 2. Use a reachable, trusted **ScreenGuard server v0.10.18 or later**. Enter your own `wss://example.org/ws` URL and the child's profile display name; **no server address is preconfigured**.
 3. Complete the pairing flow and associate the agent's logical user with the desired ScreenGuard profile.
 4. Grant Android **Usage Access** and notifications, then start tracking. Check the device/agent is online and that daily screen time appears in the server.
@@ -50,7 +50,7 @@ For permission details, troubleshooting and a test checklist, see [Android setup
 
 ## Android / server compatibility
 
-The agent reports `agent_version = 0.10.35` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
+The agent reports `agent_version = 0.10.38` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
 
 The app-usage/group protocol requires server **0.10.18**. If the server is still on 0.10.17, application usage will not be accepted even if the Android agent displays v0.10.18. If using the `latest` image in TrueNAS, **recreate/update the container** to run the new image: the tag by itself does not update a running container. The UI and server images are separate.
 
@@ -58,11 +58,11 @@ The server exposes **`web_filter_available`**, not a separate `dns_active` field
 
 ## Updates
 
-Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.35 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 26`. CI debug builds signed by a different key do not necessarily install as upgrades.
+Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.38 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 32`. CI debug builds signed by a different key do not necessarily install as upgrades.
 
 - **[GitHub Releases](https://github.com/xavier-le7/screenguard-android-agent/releases):** normal Android installation, with APK and SHA-256 checksum.
 - **[GitHub Packages (GHCR)](https://github.com/xavier-le7/screenguard-android-agent/pkgs/container/screenguard-android-agent-apk):** a *non-runnable* OCI archive holding the same APK, for automated distribution; not an Android installer and not a Linux container.
-- Official APKs are built and signed by a trusted **tag-triggered** GitHub Actions workflow after tests. Community pull-request checks receive **no signing secrets**.
+- Official APKs are built and signed by trusted GitHub Actions after tests; a stable promotion may distribute the exact previously verified signed candidate without rebuilding. Community pull-request checks receive **no signing secrets**.
 
 See [Signing](docs/SIGNING.md) and [Release procedure](docs/RELEASING.md).
 
