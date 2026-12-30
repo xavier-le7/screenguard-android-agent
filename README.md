@@ -11,17 +11,21 @@
 
 ## Features in v0.10.38
 
-**Stable 0.10.38:** promotes the already-signed 0.10.38-rc5 APK without rebuilding. Carries forward 0.10.36 and 0.10.38 improvements: wake enforcement, app/group usage recovery, remaining group allowances, localized built-in groups, Android 12 support and an adaptive compact dashboard. Automated CI, API lint and Android 12/15 emulator installation/dashboard checks passed; physical-device regression has not been independently confirmed. See [release notes and regression checklist](docs/releases/v0.10.38.md).
+**Stable 0.10.38:** promotes the already-signed 0.10.38-rc5 APK without rebuilding. Carries forward 0.10.36 and 0.10.38 improvements: wake enforcement, app/group usage recovery, remaining group allowances, localized built-in groups, Android 12 support and an adaptive compact dashboard. Automated CI, API lint and Android 12/15 emulator installation/dashboard checks passed. The maintainer confirmed the RC5/stable APK on an Innioasis G5 (Android 12) and two Android tablets on 2026-12-30; individual test scenarios were not separately recorded. See [release notes and regression checklist](docs/releases/v0.10.38.md).
 
-The global screen quota still applies to all nonessential apps, whether or not a group has its own limit.
+The global screen quota and permitted hours apply to all nonessential apps, whether or not a group has its own limit. The dashboard distinguishes daily screen allowance, time until a permitted window ends, and limited-group allowances. An authorized parent pass is a server-controlled exception, not a local override.
+
+**Documentation:** [Start here: setup, limits, troubleshooting and release history](docs/README.md).
 
 | Feature | Behavior and limitations |
 | --- | --- |
 | Secure pairing | Configurable WSS `/ws` endpoint, pairing code, local bearer-token encryption with Android Keystore |
 | Screen time | Unlocked, interactive device time, offline daily totals and idempotent `usage_sync` shared-quota synchronization |
-| App usage | Foreground time per Android app; app names, categories and cumulative `app_usage_sync` (server >=0.10.18); v0.10.20 excludes periods when ScreenGuard actually displays a restriction overlay |
-| App groups | Weekday limits, parent adjustments, usage from other linked devices and Accessibility overlays for blocked/exhausted groups |
-| New-app approvals | Request parent approval using `app_request`; persist requests while offline |
+| App usage | Foreground time per Android app; cumulative app/group totals and independent recovery on interruptions; actual restriction overlays and authorized pass intervals excluded from applicable app/group time |
+| App groups | Weekday limits, parent adjustments, usage from other linked devices, limited-group allowance dashboard and Accessibility overlays for blocked/exhausted groups |
+| New-app approvals | Explicit child request using `app_request`; queued requests and pending/denied/approved server decisions |
+| Time requests and passes | With server 0.10.36+; explicit overall/group requests (15–60 min), server-authorized passes and extended allowed hours |
+| Local history and layout | Seven-day local screen/group/app history; automatic compact format for narrow windows and tablet layout |
 | Parental controls | Optional six-digit parent PIN, protected settings, 15-minute settings authorization and 60-second local blocking test |
 | Parent messages | One-way `notify_user` notifications when connected |
 | Remote logs | Respond to server `fetch_logs` with bounded, application-owned health/events and aggregate app/DNS diagnostics; **no raw logcat** |
@@ -35,9 +39,9 @@ The project has six locale resource sets (French, English, Spanish, German, Port
 ## Install and pair
 
 1. Install the **[maintainer-signed v0.10.38 APK](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.38/screenguard-android-agent-v0.10.38.apk)**. Optionally verify the adjacent [SHA-256 file](https://github.com/xavier-le7/screenguard-android-agent/releases/download/v0.10.38/screenguard-android-agent-v0.10.38.apk.sha256).
-2. Use a reachable, trusted **ScreenGuard server v0.10.18 or later**. Enter your own `wss://example.org/ws` URL and the child's profile display name; **no server address is preconfigured**.
-3. Complete the pairing flow and associate the agent's logical user with the desired ScreenGuard profile.
-4. Grant Android **Usage Access** and notifications, then start tracking. Check the device/agent is online and that daily screen time appears in the server.
+2. Use a reachable, trusted self-hosted **ScreenGuard server** (0.10.38 recommended for the matching feature set; see [compatibility](docs/VERSION_POLICY.md)). Enter your own `wss://example.org/ws` URL and the child's exact profile display name; **no server address is preconfigured**.
+3. Request a pairing code in the Android child agent; approve it through the ScreenGuard parent WebUI or compatible parent client, then associate the logical local user with the intended profile.
+4. Grant Android **Usage Access**, then start tracking. On Android 13+ grant the runtime notification permission; Android 12/12L uses normal notification settings. Check the device/agent is online and that daily screen time appears in the server.
 5. For app blocking, enable the ScreenGuard **Accessibility** service and the restrictions, and set a six-digit parent PIN. Android may ask you to authorize restricted settings for sideloaded APKs.
 6. For optional web domains, go to the parent's settings, choose **Enable DNS filtering**, enter the parent PIN, and approve Android's VPN consent dialog. Verify the DNS status is **ACTIVE**. **Disable DNS filtering** is a separate parent-protected action.
 7. Test the app group, approvals and domain rules with a nonessential application or test domain. Verify normal connectivity, calls and access to essential system settings.
@@ -52,13 +56,13 @@ For permission details, troubleshooting and a test checklist, see [Android setup
 
 The agent reports `agent_version = 0.10.38` rather than the older `android-0.5.3` string; this allows ScreenGuard's numeric version comparison to work. This does **not** mean Android and Linux have identical enforcement capabilities.
 
-The app-usage/group protocol requires server **0.10.18**. If the server is still on 0.10.17, application usage will not be accepted even if the Android agent displays v0.10.18. If using the `latest` image in TrueNAS, **recreate/update the container** to run the new image: the tag by itself does not update a running container. The UI and server images are separate.
+The app-usage/group protocol requires server **0.10.18 or later**. A 0.10.17 backend cannot accept `app_usage_sync`. Later features (including parent lock and explicit requests/passes) need matching server support; see [Version policy](docs/VERSION_POLICY.md). If using the `latest` image in TrueNAS, **recreate/update the container** to run the new image: the tag by itself does not update a running container. The UI and server images are separate.
 
 The server exposes **`web_filter_available`**, not a separate `dns_active` field. Our agent refreshes this badge at VPN start/stop by reconnecting; an offline agent's last-known badge may be stale. See [Version and capability policy](docs/VERSION_POLICY.md).
 
 ## Updates
 
-Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.38 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 32`. CI debug builds signed by a different key do not necessarily install as upgrades.
+Install the next **higher-`versionCode`** APK signed by the **same maintainer certificate** over the existing installation. **Do not uninstall first:** removal deletes private pairing and usage state. The official v0.10.38 APK uses `applicationId fr.sevenskies.screenguard.agent` and `versionCode 32`. CI debug builds signed by a different key cannot update an official installation. The v0.10.38-rc5 APK and stable v0.10.38 APK are byte-identical; RC5 users do not need to reinstall.
 
 - **[GitHub Releases](https://github.com/xavier-le7/screenguard-android-agent/releases):** normal Android installation, with APK and SHA-256 checksum.
 - **[GitHub Packages (GHCR)](https://github.com/xavier-le7/screenguard-android-agent/pkgs/container/screenguard-android-agent-apk):** a *non-runnable* OCI archive holding the same APK, for automated distribution; not an Android installer and not a Linux container.
@@ -71,7 +75,7 @@ See [Signing](docs/SIGNING.md) and [Release procedure](docs/RELEASING.md).
 Prerequisites: JDK 17, Gradle 8.9, Android SDK API 35 and the SDK build-tools.
 
 ```bash
-gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+gradle --no-daemon -PscreenGuardApiAudit :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
 ```
 
 ## Permissions, privacy and safety
@@ -91,6 +95,8 @@ The server receives per-app names, categories and accumulated time when app repo
 No root or mandatory Device Owner is required. Users can still revoke permissions or force-stop the app; protections are not bypass-proof. Android's network settings, parental recovery and emergency functions must remain accessible.
 
 ## Documentation and contributing
+
+- [Documentation index and current compatibility](docs/README.md)
 
 - [Setup, permissions and enforcement](docs/PHASE3.md)
 - [App accounting, groups and approvals](docs/ANDROID_APP_USAGE.md)

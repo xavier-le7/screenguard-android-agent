@@ -4,7 +4,7 @@ This repository is a clean-history, public snapshot. It deliberately excludes th
 
 ## Published status
 
-The [v0.10.18 release](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.18) is public, signed with the stable maintainer certificate (Android versionCode 21), and contains the v0.10.18 protocol, app usage, group restrictions, parent approvals, remote diagnostics and experimental opt-in DNS-only VPN.
+The [v0.10.38 stable release](https://github.com/xavier-le7/screenguard-android-agent/releases/tag/v0.10.38) is public, signed with the stable maintainer certificate (Android build 32; minSdk 31; targetSdk 35), byte-identical to the signed RC5. It is also packaged in GHCR. CI and Android 12/15 emulator launch checks passed; the maintainer confirms operation on three physical devices. See [release notes](releases/v0.10.38.md) for functionality and remaining limitations.
 
 Passing the CI/security preflight is **not** a formal third-party audit. The DNS filter has known encrypted-DNS/IPv6 and competing-VPN limitations. Read [DNS](ANDROID_DNS.md), [Security](SECURITY.md) and [Privacy](PRIVACY.md) before deploying widely.
 
@@ -20,7 +20,7 @@ Passing the CI/security preflight is **not** a formal third-party audit. The DNS
 
 ## Signing and release boundaries
 
-The GitHub repository may be public while maintainer signing credentials are private. Only reviewed tag pushes on main can invoke the signed-release job. Third-party pull requests do not have access to secrets. Protect the main branch and v* tags with GitHub rulesets before enabling public contributions; do not grant unknown contributors write access.
+The GitHub repository may be public while maintainer signing credentials are private. Only verified version tags whose commits belong to main can invoke the stable signing job; a trusted dev-only candidate workflow can sign a reviewed candidate. Main-only exact-candidate promotion validates and copies the signed APK without signing secrets. Third-party pull requests do not have access to secrets. Protect the main branch and v* tags with GitHub rulesets before enabling public contributions; do not grant unknown contributors write access.
 
 The Android application ID, package path and existing maintainer certificate are intentionally retained for compatibility with already installed versions. A fork that wants an independently upgradable package should use its own application ID and signing certificate.
 

@@ -1,4 +1,4 @@
-# Experimental DNS filtering on Android — v0.10.18
+# Experimental DNS filtering on Android
 
 **Important:** this feature is an **opt-in DNS-only Android VPN**, not a network-wide or bypass-resistant website filter. It does **not** protect against all browser-specific DNS-over-HTTPS (DoH), DNS-over-TLS (DoT), private DNS, IPv6 DNS, other VPNs, split-DNS configurations or caches. Do not present it as equivalent to the Linux ScreenGuard network filter.
 
@@ -25,11 +25,11 @@ The app's main health panel and setup area show:
 
 An explicit OFF action saves opt-in=false **before** requesting service shutdown, closes the TUN descriptor and stops the service. The user should check the VPN status icon disappears. It must not restart merely because the tablet reboots.
 
-If the parent leaves filtering **enabled**, the boot and APK-replacement receiver attempts to restart it when Android still grants VPN permission. This restart is best-effort: OEM process restrictions and loss of authorization can prevent it. On permission revocation, the service stops and clears opt-in.
+If the parent leaves filtering **enabled**, the boot and APK-replacement receiver attempts to restart it when Android still grants VPN permission. This restart is best-effort: OEM process restrictions and loss of authorization can prevent it. On Android 12/12L/13 the foreground service uses the compatible service type; Android 14+ retains its `specialUse` declaration. Private DNS-state broadcasts are authenticated with an app-signature permission on supported Android versions. On permission revocation, the service stops and clears opt-in.
 
 ## Server reporting
 
-ScreenGuard server **v0.10.18 does not expose a native `dns_active` field**. It exposes `web_filter_available` from `agent_hello.capabilities`.
+The supported ScreenGuard agent protocol uses **no dedicated live `dns_active` field**. It exposes `web_filter_available` from `agent_hello.capabilities`.
 
 Android reports `web_filter` only while the parent opted in **and** the DNS VPN service says it is running. On start, stop or revocation, the Android tracking agent reconnects so the server re-evaluates that badge. This badge is an **availability/status approximation**, not a promise that encrypted DNS bypasses are blocked; it may remain stale while an agent is disconnected.
 

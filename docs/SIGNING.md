@@ -1,6 +1,6 @@
 # Signing, CI and upgrade compatibility
 
-Android only accepts an APK update when the **application ID** and **signing certificate** match the installed application and the new `versionCode` is higher. Never commit a production keystore or publish its password.
+For ordinary official upgrades, the **application ID** and **signing certificate** must match the installed application and each distinct new build must have a higher `versionCode`. A stable promotion of an already-installed, byte-identical candidate is not a new APK and needs no reinstall. Never commit a production keystore or publish its password.
 
 ## Local development
 
@@ -42,15 +42,17 @@ Keep both the key and the encoded file out of Git. **Never paste signing credent
 
 ## CI isolation
 
-The `test` job checks untrusted pull requests **without secrets**, running unit tests and compiling a debug APK.
+The `test` job checks untrusted pull requests **without secrets**, running privacy preflight, API lint, unit tests and debug compilation. The Android 12/15 emulator smoke tests install and launch that debug APK without signing material.
 
 The `signed-release` job runs only after successful tests and **only when a version tag (`vX.Y.Z`) is pushed**, for a commit belonging to `main`. It restores the stable PKCS#12 from GitHub Actions secrets, builds debug and release, verifies both signatures and checks that the **release is not debuggable**. The resulting artifact is called `screenguard-android-agent-release-signed`.
+
+The reviewed dev-only candidate signing workflow can sign candidates using the same stable certificate; it is never triggered by a pull request. The main-only exact-candidate promotion workflow checks source equivalence, SHA-256, prior stable certificate, SDK and package/build metadata, then publishes the same signed bytes without accessing the keystore.
 
 Protect `main` and `v*` version tags, review all changes to build workflows before merging, and restrict who can manage GitHub Actions secrets. Do not configure signing secrets on an untrusted fork.
 
 ## Upgrade safety
 
-The official v0.10.18 release uses application ID `fr.sevenskies.screenguard.agent`, `versionName 0.10.18` and `versionCode 21`. It retains the maintainer signing certificate for **in-place upgrades of signed v0.5.3 and earlier TEST builds**. A fork changing the ID or signing certificate becomes a separate app and cannot update the original.
+The official v0.10.38 release uses application ID `fr.sevenskies.screenguard.agent`, `versionName 0.10.38`, `versionCode 32`, minSdk 31 and targetSdk 35. It retains the same maintainer signing certificate for in-place upgrades from older official signed builds. RC5 users already have the identical APK. A fork changing the ID or signing certificate becomes a separate app and cannot update the original.
 
 To upgrade, install a higher-`versionCode` APK with the **same signing certificate** directly over the app. Do not uninstall the existing app first: doing so deletes its locally stored pairing token, settings and usage counters.
 

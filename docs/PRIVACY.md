@@ -1,4 +1,4 @@
-# Privacy and data handling — Android v0.10.18
+# Privacy and data handling
 
 ScreenGuard Android Agent is an independent client for a self-hosted parental-control server. It has **no separate cloud service or embedded third-party analytics**. Communication goes to the parent-configured ScreenGuard server (plus DNS forwarding to an underlying-network resolver if the optional VPN is enabled).
 
@@ -14,7 +14,7 @@ The bearer token uses Android Keystore-backed AES-GCM encryption. Android applic
 
 ## Data sent to ScreenGuard server
 
-Over the configured WSS connection, the agent sends its identity, paired local user and whole-device cumulative screen time. **In v0.10.18 it also sends per-application information** — Android package-based `app_id`, display name, categories and accumulated foreground seconds — plus cumulative app-group seconds. New-app approval requests can also include app identity/name/category.
+Over the configured WSS connection, the agent sends its identity, paired local user and whole-device cumulative screen time. It also sends **per-application information** — Android package-based `app_id`, display name, categories and accumulated foreground seconds — plus cumulative app-group seconds. Explicit new-app approval requests can also include app identity/name/category. Extra-time requests and pass usage are sent through the existing protocol when server support is available.
 
 The server processes and retains these values according to its own configuration, rules and access controls; this Android project does not administer server-side retention. Parent messages are delivered to an online agent as Android notifications and are not sent back as replies.
 
